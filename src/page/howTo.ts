@@ -49,6 +49,12 @@ const HOW_TO_TIPS: ReadonlyArray<string> = [
 // not keyed: the list never changes, so there is nothing for a key to keep
 // track of.
 //
+// The first paragraph says both ways the tuner is switched on, the button
+// and the picker, and that the browser then asks for the microphone. It has
+// to stay true to `switchOn` in src/main.ts: someone who picks a tuning
+// first gets the browser's permission prompt, and should have been able to
+// read why.
+//
 // `tunerRouter()` builds the path of the tuner's page, `/`.
 /** The "How to use the tuner" page. */
 export const view = (h: HtmlBuilder<Message>): Html =>
@@ -74,7 +80,7 @@ export const view = (h: HtmlBuilder<Message>): Html =>
           h.p(
             [h.Class('mt-3')],
             [
-              'Turn the tuner on (the browser asks for the microphone once) and play a single string or note. The nearest note shows large, the needle reads how many cents sharp or flat it is (green within five), and the string of your tuning it is closest to lights up. Nothing is recorded.',
+              'Press On / Off, or just pick a tuning, which switches the tuner on as well. The first time, your browser asks to use the microphone. Then play a single string or note. The nearest note shows large, the needle reads how many cents sharp or flat it is (green within five), and the string of your tuning it is closest to lights up. Nothing is recorded.',
             ],
           ),
           h.h2([h.Class('mt-5 font-semibold text-slate-50')], ['Quick tips']),

@@ -8,6 +8,21 @@ Sections: [Why it is built this way](#why-it-is-built-this-way) · [Foldkit and 
 
 ## Why it is built this way
 
+### Choosing a tuning switches the tuner on, by the same code as the button (2026-11-28, tuner)
+
+- **What changed.** Until 0.9.0 the tuning picker was disabled unless the tuner was listening, as in the original. Someone who wanted the bass had to switch on and answer the microphone prompt first. Kevin's answer to the backlog's question: the picker should work while the tuner is off, and it is reasonable that changing it turns the tuner on. Both were built.
+- **One piece of code starts the tuner.** `startTuner` in `src/main.ts` makes the start (count it, move to `Starting`, return the timer). `switchOn` says which states a start may come from: `Off` and `Failed`, and nothing in `Starting`, `Listening` or `Booting`. The On / Off button's handler is "listening: switch off; otherwise `switchOn`", and a chosen tuning is "store and save, then `switchOn`" (`Update.combine`). The stories compare the two: a choice must give the Model and Commands that `ClickedPower` gives on the same Model, plus the tuning and the save.
+- **Why not send `ClickedPower` from the picker.** A Message is a fact, and no button was clicked. It would also switch a listening tuner off.
+- **What counts as a choice.** Any option clicked, or chosen with Enter or Space, the current tuning included ("A Listbox reports a choice of the option already chosen", below). Opening the list, the arrow keys, the pointer over an option, Escape and a click outside start nothing.
+- **After a failure a choice tries again,** as the button does. With no microphone, each choice asks the browser once more and the sentence is shown anew (seen in headless Chrome: two requests, the alert inserted twice).
+- **While starting or listening a choice changes only the tuning.** The picker is not disabled during a start: it would flicker for the tenth of a second a start takes.
+- **The picker is disabled only in `Booting`,** when the page is still the build's drawing ("A prerendered page looks ready before it is", below). With the script held back 2.5 seconds in headless Chrome, a click on the picker in that time opened nothing, and the picker came alive when the app did.
+- **How it looks.** Full-strength text, the pointing hand and a brighter text under the pointer whenever it can be used, off included. Dimmed only while booting. What says the tuner is off is the rest of the pedal: the dark light, the empty screen, the dimmed chips. Looked at on a screenshot at 1280 and 375 px. The hover colour is new in every state: the picker had none.
+- **Where a visitor is told.** The how-to page's first paragraph, and one sentence on the Privacy page, which still says the tuner listens only while it is switched on. Nothing was added to the tuner's face: the "Starting…" button and, after 1.2 seconds, the waiting line already say what is happening, whichever control started it (seen with the microphone's answer held back three seconds).
+- **What a screen reader is given.** While off the picker is no longer exposed as disabled (Chrome's accessibility tree), and its name is unchanged. After a choice, focus is back on the picker's button. Nothing announces that the tuner has started, as nothing does after a press of the button beyond the button's own state (`docs/backlog.md`).
+- **The settings menu was left alone.** It is usable only while the tuner is listening. A question for Kevin, in the backlog.
+- **Where.** `startTuner`, `switchOn`, `foldTuningListboxOutMessage` and `ClickedPower` in `src/main.ts`; `tuningPickerView` and `tuningPickerLook` in `src/view.ts`; "choosing a tuning while the tuner is not on" in `src/story.test.ts`; "controls" in `src/scene.test.ts`; the design is `docs/superpowers/specs/2026-11-26-picker-while-off-design.md`.
+
 ### What is still unheard (2026-11-27, screen readers)
 
 Version 0.8.0 made the tuner usable without sight, and nobody listened to it: no screen reader was to hand. What was checked is what a screen reader is given (Chrome's accessibility tree, the ARIA and HTML specifications, how `@foldkit/ui` wires its components). What a screen reader says was inferred. A person with VoiceOver (macOS and iOS), NVDA (Windows) or TalkBack (Android) should check these first, in this order:
@@ -16,7 +31,7 @@ Version 0.8.0 made the tuner usable without sight, and nobody listened to it: no
 2. **Turning a peg.** Bring a flat string up to pitch. Expected: "flat" first, then "in tune" as it arrives, each once. Listen for announcements piling up behind the playing: a tone crossing the edge every 0.6 seconds produced seven or eight announcements in five seconds (`docs/backlog.md`).
 3. **Silence, then the same string again.** Expected: nothing said when the sound stops, and the same words again on the next pluck. This rests on a screen reader not reading out a region that has been emptied and reading it again when the same text returns, which the specification implies and which was not heard.
 4. **How a sharp note is said.** "F sharp 3, in tune" was written in words on purpose. Check that it does not come out as "F sharp three sharp" where the second word could be taken for part of the note, and how "E2" is said ("E two" is what is wanted).
-5. **The picker.** Expected on focus: "Tuning: Guitar - Standard", that it is a button that opens a list, and "dimmed" or "unavailable" while the tuner is off. On opening: "Tuning", list box, the chosen tuning, its place among eleven. Check that the chosen tuning is not said twice.
+5. **The picker.** Expected on focus: "Tuning: Guitar - Standard" and that it is a button that opens a list. Since 0.9.0 it is not "dimmed" or "unavailable" while the tuner is off, and choosing a tuning there switches the tuner on: listen for what is said after the choice (the picker's new name, then nothing until a note sounds, or the waiting line if the browser is asking for the microphone), and whether that is enough to know the tuner is now listening. On opening: "Tuning", list box, the chosen tuning, its place among eleven. Check that the chosen tuning is not said twice.
 6. **The settings menu.** Expected on opening: focus in the field, "A4 (Hz)", its value, and that it can be edited. Escape, Tab and Shift+Tab should each land on "Tuner settings", collapsed. On a phone there is no Tab key: check that swiping out of the menu leaves it in a sensible state.
 7. **The string chips.** Moving through them should read "E2", "A2" and so on, in a list called "Strings", with "current" on the lit one. `aria-current` is in the page on that chip, and Chrome's DevTools protocol does not list it among a node's properties, so that Chrome passes it on was not confirmed from this side.
 8. **The open list and menu in reading order.** They sit at the start of the document (`docs/backlog.md`). Check that reading on from the open list does not strand the user above the header.
@@ -67,7 +82,7 @@ Version 0.8.0 made the tuner usable without sight, and nobody listened to it: no
 - **Symptom.** While off, the picker's text was at 5% and the chips' letters at 10%, as in the original: 1.07 and 1.09 to 1. The tuner looked as if it had no tuning.
 - **Fix.** The picker's text is `text-blue-100/55`, 5.22 to 1 against the button (4.5 asked for; the live state is 10.5). The letters are at `opacity-70`, 3.44 to 1 against the chip (3 asked for; live is 6.1). The caret fades to 30% while the picker cannot be opened, and the three dots stay at 10%: the icons are what says "not now".
 - **How it was measured.** Computed colours composited in a canvas in the page, so alpha and opacity are counted, then the WCAG ratio.
-- **Not changed.** The picker and the menu are still disabled while off (a question for Kevin, in the backlog).
+- **Not changed then.** The picker and the menu stayed disabled while off. Since 0.9.0 the picker works while off and is drawn at full strength, 10.53 to 1, and `text-blue-100/55` is its look only before the app is running ("Choosing a tuning switches the tuner on, by the same code as the button", above). The chips and the three dots are as described here.
 - **Where.** `tuningPickerView` and `stringView` in `src/view.ts`; the classes are pinned in `src/scene.test.ts`.
 
 ### How dark the failure line has to be (2026-11-27, look)
@@ -212,7 +227,7 @@ Version 0.8.0 made the tuner usable without sight, and nobody listened to it: no
 ### A prerendered page looks ready before it is (2026-11-25, prerender)
 
 - **Symptom.** The tuner was drawn before the script had run, and a press on On / Off in that time was lost: nothing replays it. With the script held back three seconds, a click at 0.14 s left the tuner off. Found by the review of the prerender branch.
-- **Fix.** The tuner has a fifth state, `Booting`, which is where every visit starts and what the build draws. In it the On / Off button is disabled and dimmed. The first Message the running app sends itself, `CompletedLoadPreferences`, moves the tuner to `Off`, so the button comes alive the moment a press can be heard.
+- **Fix.** The tuner has a fifth state, `Booting`, which is where every visit starts and what the build draws. In it the On / Off button is disabled and dimmed, and since 0.9.0 so is the tuning picker, which works in every other state. The first Message the running app sends itself, `CompletedLoadPreferences`, moves the tuner to `Off`, so the button comes alive the moment a press can be heard.
 - **Why a state and not a flag.** The first version was a boolean, `isReady`, beside the tuner's state. FOLDKIT.md ("Code Style") asks for a union variant where a flag would allow combinations that mean nothing, such as "not ready" and "listening".
 - **What a visitor sees.** On a fast connection the button is alive before the page is first painted. On a slow one it is dimmed until the script has loaded.
 - **Where.** `TunerState` and `CompletedLoadPreferences` in `src/main.ts`; `powerButtonView` in `src/view.ts`; "before the app is running" in `src/scene.test.ts`.
@@ -278,6 +293,15 @@ Version 0.8.0 made the tuner usable without sight, and nobody listened to it: no
 - **Why.** The design said both "the note turns green in tune" and "colours match the original". In the live original the green class is overridden and never shows. Kevin looked at the result and kept it as it is.
 
 ## Foldkit and Effect
+
+### A Listbox reports a choice of the option already chosen, and nothing short of a choice (2026-11-28, Foldkit)
+
+- **The question.** Choosing a tuning now starts the tuner, so two things had to be known: does picking the tuning that is already chosen produce the Listbox's `Selected` OutMessage, and can anything other than a choice produce it?
+- **Picking the current option does.** Every option that can be clicked carries a click handler that sends `SelectedItem` with its value (`repos/foldkit/packages/ui/src/listbox/shared.ts`, where the items are built). The single-select `update` answers every `SelectedItem` with `Selected` (`single.ts`: `context.closeWithFocus(model, OutMessage.Selected({ value: item }))`). It cannot compare: the selection belongs to the parent and is passed to the Listbox's view, never to its `update`. So a parent that wants "only when it changed" has to compare for itself, and one that wants "whenever something was picked", as here, gets it for nothing.
+- **Enter and Space go through a click.** On the open list they send `RequestedItemClick`, whose Command (`ClickItem`) clicks the highlighted option's real element, and that click sends `SelectedItem`. So the keyboard and the pointer arrive at one Message.
+- **Nothing else emits an OutMessage.** `makeUpdate` in `shared.ts` attaches one in the `SelectedItem` branch only. Opening (`Opened`, `ClickedButton`, `PressedPointerOnButton`), moving (`ActivatedItem`, `MovedPointerOverItem`, `Searched`) and closing (`Closed`, `BlurredItems`) change the Listbox's own Model and return its own Commands.
+- **Choosing with the list closed still reports.** `closeListbox` returns the Model as it is when the list is not open, and the OutMessage is attached all the same. Two older stories rely on it.
+- **Where.** The NOTE at `foldTuningListboxOutMessage` in `src/main.ts`; "opening the list, moving through it and closing it do not start the tuner" in `src/story.test.ts`. Confirmed in headless Chrome with the mouse and with the keyboard alone.
 
 ### Tab in the settings menu went to the far end of the page (2026-11-27, Foldkit)
 
@@ -499,6 +523,20 @@ Version 0.8.0 made the tuner usable without sight, and nobody listened to it: no
 - **How it was checked.** The comments were added without touching code: each file, with comments stripped, was compared before and after.
 
 ## Testing
+
+### Words on a page are a poor sign that a control is there (2026-11-28, tests)
+
+- **Symptom.** Rewording the how-to page and the Privacy page failed two server-entry tests that are not about either sentence. Each asserted that its page does not contain "On / Off", meaning "no tuner is drawn here". The new sentences name the button.
+- **Fix.** The tests look for the attribute the view puts on the tuner's big note, `data-tuner-note`, and the tuner page's own test asserts that it is there, so that its absence elsewhere means something.
+- **The same trap in the browser scripts.** `pages.ts` counts a tuner by the button named "On / Off" (a role and a name, not a word in the page), which still holds.
+- **Where.** `TUNER_MARK` in `src/entry.server.test.ts`.
+
+### A Scene cannot finish a choice made with Enter (2026-11-28, tests)
+
+- **What happens.** `keydown(list, 'Enter')` on the open tuning list returns the Listbox's `ClickItem` Command and selects nothing. The selection is made by the click that Command performs on the real element, and a Scene resolves a Command without running it.
+- **What the scene shows.** That Enter opens the list, the arrows move through it (`ScrollIntoView` each time), Enter asks for a click and Escape closes, and that the tuner is off after each. A choice is made by `click` on an option, which sends the same `SelectedItem` the real click would.
+- **The whole keyboard path** (Tab to the picker, Enter, five arrows, Enter, the tuner listening with a bass's strings, focus back on the picker) was done in headless Chrome.
+- **Where.** "off: opening with Enter, moving with the arrows and closing with Escape leave the tuner off" in `src/scene.test.ts`.
 
 ### What a screen reader is given is read from Chrome, and what it says is not (2026-11-27, screen readers)
 

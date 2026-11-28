@@ -194,8 +194,10 @@ const slowStartingModel: Model = modifyFields(startingModel, {
   tuner: () => TunerState.Starting({ attempt: 1, isSlow: true }),
 })
 
-// Pressing On / Off returns a Command, WaitBeforeSlowStartHint: a timer of
+// Starting the tuner returns a Command, WaitBeforeSlowStartHint: a timer of
 // 1.2 seconds that reports back with `CompletedWaitBeforeSlowStartHint`.
+// (A press of On / Off starts it, and so does choosing a tuning while it is
+// off.)
 // Rule 1 in the header then stands in the way of most stories, because in
 // the app the microphone usually answers first and the timer reports
 // afterwards, and a story may not send a Message while a Command is
@@ -336,7 +338,8 @@ describe('init', () => {
 // `localStorage` is tested for real in storage.test.ts.
 describe('saved preferences', () => {
   // A returning visitor gets their tuning and A4 back. The tuner stays off:
-  // the microphone is never asked for without a press.
+  // the microphone is never asked for until the person presses On / Off or
+  // chooses a tuning.
   test('the saved tuning and A4 replace the defaults', () => {
     story(
       update,
@@ -1617,6 +1620,10 @@ describe('A4', () => {
 // Message, wrapped in `GotTuningListboxMessage`. The Listbox answers with a
 // `Selected` OutMessage, and `main.ts` reacts to that by storing the tuning
 // and returning a `SavePreferences` Command.
+//
+// These three stories begin with the tuner listening, where a choice changes
+// the tuning and nothing else. What a choice does to a tuner that is not on
+// is the next group.
 describe('tuning', () => {
   // The Listbox in these first two stories is closed: the Model comes from
   // `init`. A closed list has nothing to close, so the selection returns
@@ -1696,6 +1703,292 @@ describe('tuning', () => {
         [Listbox.FocusButton, Listbox.Message.CompletedFocusButton()],
         [SavePreferences, Message.SucceededSavePreferences()],
       ),
+    )
+  })
+})
+
+// Since 0.9.0 the picker works while the tuner is off, and choosing a tuning
+// switches the tuner on: someone who opens the list and picks "Bass" wants
+// to tune a bass. The start is the same one the On / Off button makes, by
+// the same code in `main.ts` (`switchOn` and `startTuner`), and these
+// stories hold the two together by comparing them: each calls `update` with
+// `ClickedPower` on the same Model and expects the choice to give that
+// result, with the tuning changed and the save added.
+//
+// From `Booting` nothing can be chosen. That is the view's guarantee, not
+// `update`'s: the page draws the picker disabled until the app is running,
+// and a disabled Listbox sends no Message (`scene.test.ts`, "before the app
+// is running").
+describe('choosing a tuning while the tuner is not on', () => {
+  // The Message a choice arrives as: the Listbox's own `SelectedItem`,
+  // wrapped by the app.
+  const chose = (tuningId: string) =>
+    Message.GotTuningListboxMessage({
+      message: Listbox.Message.SelectedItem({ item: tuningId }),
+    })
+
+  // A start that failed for want of a microphone, reached the way the app
+  // reaches it: press, then the runtime's report. Unlike `failedModel` it
+  // has one start behind it, so the next start is attempt 2.
+  const failedOnceModel: Model = update(
+    startingModel,
+    Message.FailedAcquireMicrophone({ failure: MicrophoneFailure.NotFound() }),
+  ).model
+
+  // `pressed` is what the On / Off button would have done from the same
+  // Model. `toEqual` compares whole Models, so the state, the attempt and
+  // the count of starts must all be the button's, and only `tuningId` may
+  // differ. `Command.expectExact` then takes the button's Commands, spread
+  // from the same result, and the save: nothing missing and nothing extra.
+  test.each([
+    ['off', offModel, 1],
+    ['failed', failedModel, 1],
+    ['failed after one start', failedOnceModel, 2],
+  ])(
+    '%s: it starts the tuner exactly as On / Off does, changes the tuning and saves it',
+    (_name, start, attempt) => {
+      const pressed = update(start, Message.ClickedPower())
+
+      story(
+        update,
+        given(start),
+        message(chose('bass')),
+        model(next => {
+          expect(next).toEqual(
+            modifyFields(pressed.model, { tuningId: () => 'bass' }),
+          )
+          // The same thing said in so many words, so that the test does
+          // not pass by the button and the picker both doing nothing.
+          expect(next.tuner).toEqual(
+            TunerState.Starting({ attempt, isSlow: false }),
+          )
+          expect(next.startCount).toBe(attempt)
+        }),
+        Command.expectExact(
+          ...(pressed.commands ?? []),
+          SavePreferences({ tuningId: 'bass', a4: 440 }),
+        ),
+        Command.expectExact(
+          WaitBeforeSlowStartHint({ attempt }),
+          SavePreferences({ tuningId: 'bass', a4: 440 }),
+        ),
+        Command.resolveAllExact(
+          [
+            WaitBeforeSlowStartHint,
+            Message.CompletedWaitBeforeSlowStartHint({
+              attempt: NO_SUCH_ATTEMPT,
+            }),
+          ],
+          [SavePreferences, Message.SucceededSavePreferences()],
+        ),
+      )
+    },
+  )
+
+  // Choosing the tuning that is already chosen counts. The person opened
+  // the list and picked something, which says they want to tune. The
+  // Listbox reports `Selected` for any item that is clicked, the current
+  // one included: its `update` does not know what is selected, because the
+  // selection is the app's (`repos/foldkit/packages/ui/src/listbox/
+  // single.ts`). The save is returned as well, with the values it already
+  // holds: the app does not compare.
+  test('choosing the tuning already chosen starts the tuner too', () => {
+    story(
+      update,
+      given(offModel),
+      message(chose('standard')),
+      model(next => {
+        expect(next.tuningId).toBe('standard')
+        expect(next.tuner).toEqual(
+          TunerState.Starting({ attempt: 1, isSlow: false }),
+        )
+      }),
+      Command.expectExact(
+        WaitBeforeSlowStartHint({ attempt: 1 }),
+        SavePreferences({ tuningId: 'standard', a4: 440 }),
+      ),
+      Command.resolveAllExact(
+        [
+          WaitBeforeSlowStartHint,
+          Message.CompletedWaitBeforeSlowStartHint({
+            attempt: NO_SUCH_ATTEMPT,
+          }),
+        ],
+        [SavePreferences, Message.SucceededSavePreferences()],
+      ),
+    )
+  })
+
+  // As a person does it: from an open list. Three Commands come back, one
+  // from the Listbox and two from the app: the focus goes back to the
+  // picker's button, the choice is saved, and the start's timer is set.
+  test('from the open list: the focus goes back, the choice is saved and the tuner starts', () => {
+    const opened = TuningListbox.open(offModel.tuningListbox)
+    const withOpenList = modifyFields(offModel, {
+      tuningListbox: () => opened.model,
+    })
+
+    story(
+      update,
+      given(withOpenList),
+      message(chose('bass')),
+      model(next => {
+        expect(next.tuningListbox.isOpen).toBe(false)
+        expect(next.tuningId).toBe('bass')
+        expect(next.tuner).toEqual(
+          TunerState.Starting({ attempt: 1, isSlow: false }),
+        )
+      }),
+      Command.expectExact(
+        Listbox.FocusButton({ id: 'tuning' }),
+        SavePreferences({ tuningId: 'bass', a4: 440 }),
+        WaitBeforeSlowStartHint({ attempt: 1 }),
+      ),
+      Command.resolveAllExact(
+        [Listbox.FocusButton, Listbox.Message.CompletedFocusButton()],
+        [SavePreferences, Message.SucceededSavePreferences()],
+        [
+          WaitBeforeSlowStartHint,
+          Message.CompletedWaitBeforeSlowStartHint({
+            attempt: NO_SUCH_ATTEMPT,
+          }),
+        ],
+      ),
+    )
+  })
+
+  // A start made by a choice is an ordinary start, so its timer does what
+  // the button's does: if the microphone has not answered when it reports,
+  // the start is marked slow and the page says what it is waiting for. A
+  // first visit is exactly this case: the choice brings up the browser's
+  // permission prompt.
+  test('a start made by a choice is marked slow when it outlasts its timer', () => {
+    story(
+      update,
+      given(offModel),
+      message(chose('bass')),
+      Command.resolve(SavePreferences, Message.SucceededSavePreferences()),
+      Command.resolve(WaitBeforeSlowStartHint, timerReported(1)),
+      model(next => {
+        expect(next.tuner).toEqual(
+          TunerState.Starting({ attempt: 1, isSlow: true }),
+        )
+      }),
+    )
+  })
+
+  // While the tuner is starting or listening a choice changes the tuning
+  // and nothing else, as it always has: the whole Model is the one before
+  // with a new `tuningId`, and the save is the only Command. In particular
+  // a choice made during a start sets no second timer and does not count
+  // another start.
+  test.each([
+    ['starting', startingModel],
+    ['starting slowly', slowStartingModel],
+    ['listening', listening({ needleCents: 12 })],
+  ])('%s: a choice changes only the tuning', (_name, start) => {
+    story(
+      update,
+      given(start),
+      message(chose('bass')),
+      model(next => {
+        expect(next).toEqual(modifyFields(start, { tuningId: () => 'bass' }))
+      }),
+      Command.expectExact(SavePreferences({ tuningId: 'bass', a4: 440 })),
+      Command.resolve(SavePreferences, Message.SucceededSavePreferences()),
+    )
+  })
+
+  // Only a choice starts the tuner. Opening the list, moving through it
+  // and closing it are the Listbox's own Messages, and none of them
+  // produces the `Selected` OutMessage that the app acts on. The Messages
+  // here are the ones the Listbox's view sends for a click on the button
+  // (`Opened`), the pointer over an item (`MovedPointerOverItem`), an arrow
+  // key (`ActivatedItem`), Enter on an item (`RequestedItemClick`, which
+  // only asks for a click on the item: the click that follows is what
+  // selects) and Escape (`Closed`). After each, the tuner is still off, no
+  // start has been counted, and the Commands are the Listbox's alone.
+  test('opening the list, moving through it and closing it do not start the tuner', () => {
+    const listbox = (inner: Listbox.Message) =>
+      Message.GotTuningListboxMessage({ message: inner })
+    // A step is an ordinary value, so this one is made once and used after
+    // each Message. Outside the call to `story` there is nothing to infer
+    // the Model's type from, hence the annotation.
+    const stillOff = model((next: Model) => {
+      expect(next.tuner).toEqual(TunerState.Off())
+      expect(next.startCount).toBe(0)
+      expect(next.tuningId).toBe('standard')
+    })
+
+    story(
+      update,
+      given(offModel),
+      message(
+        listbox(
+          Listbox.Message.Opened({ maybeActiveItemIndex: Option.none() }),
+        ),
+      ),
+      stillOff,
+      Command.resolveAllExact([
+        Listbox.FocusItems,
+        Listbox.Message.CompletedFocusItems(),
+      ]),
+      message(
+        listbox(
+          Listbox.Message.MovedPointerOverItem({
+            index: 2,
+            screenX: 10,
+            screenY: 20,
+          }),
+        ),
+      ),
+      stillOff,
+      Command.expectNone(),
+      message(
+        listbox(
+          Listbox.Message.ActivatedItem({
+            index: 5,
+            activationTrigger: 'Keyboard',
+          }),
+        ),
+      ),
+      stillOff,
+      Command.resolveAllExact([
+        Listbox.ScrollIntoView,
+        Listbox.Message.CompletedScrollIntoView(),
+      ]),
+      message(listbox(Listbox.Message.RequestedItemClick({ index: 5 }))),
+      stillOff,
+      Command.resolveAllExact([
+        Listbox.ClickItem,
+        Listbox.Message.CompletedClickItem(),
+      ]),
+      message(listbox(Listbox.Message.Closed())),
+      stillOff,
+      model(next => {
+        expect(next.tuningListbox.isOpen).toBe(false)
+      }),
+      Command.resolveAllExact([
+        Listbox.FocusButton,
+        Listbox.Message.CompletedFocusButton(),
+      ]),
+    )
+  })
+
+  // What `update` does with a choice that arrives before the app is
+  // running, which the view rules out: the tuning is taken, and the tuner
+  // is not started. Nothing is running to start.
+  test('booting: a choice does not start the tuner', () => {
+    story(
+      update,
+      given(firstModel),
+      message(chose('bass')),
+      model(next => {
+        expect(next.tuner).toEqual(TunerState.Booting())
+        expect(next.startCount).toBe(0)
+      }),
+      Command.expectExact(SavePreferences({ tuningId: 'bass', a4: 440 })),
+      Command.resolve(SavePreferences, Message.SucceededSavePreferences()),
     )
   })
 })

@@ -32,6 +32,13 @@ const assets = {
   modulePreloads: [],
 }
 
+// How these tests tell that a page holds the tuner: the attribute the view
+// puts on the tuner's big note (`noteView` in src/view.ts). It used to be
+// the words on the power button, "On / Off". Since 0.9.0 the how-to page
+// and the Privacy page say those words in their text, so they no longer
+// mean that a tuner is there.
+const TUNER_MARK = 'data-tuner-note'
+
 // The whole document for one path, as the build would write it to a file.
 // `Effect.runPromise` runs the render, as `renderPage` does.
 const documentAt = async (path: string): Promise<string> =>
@@ -79,7 +86,7 @@ describe('the not-found page, as the build writes it', () => {
     expect(html).toContain('There is no page at this address.')
     expect(html).toContain('Back to the tuner')
     expect(html).toContain('href="/"')
-    expect(html).not.toContain('On / Off')
+    expect(html).not.toContain(TUNER_MARK)
   })
 
   // The file is drawn once, at the path above, and served for every unknown
@@ -112,6 +119,7 @@ describe('the tuner page, as the build writes it', () => {
       '<title>OK Tuner | Chromatic Instrument Tuner</title>',
     )
     expect(html).toContain('On / Off')
+    expect(html).toContain(TUNER_MARK)
     expect(html).toContain('href="/how-to"')
     expect(html).not.toContain('Quick tips')
   })
@@ -128,6 +136,20 @@ describe('the tuner page, as the build writes it', () => {
     )
 
     expect(powerButton?.[0]).toContain('aria-disabled="true"')
+  })
+
+  // The tuning picker is written disabled for the same reason. It is the
+  // one time it is: once the app is running the picker can be used whether
+  // the tuner is on or off, and a choice made in it switches the tuner on.
+  // A choice made in a page that is still a drawing would be lost. The
+  // pattern finds the opening tag of the picker's button by its id, which
+  // the Listbox builds from the id it was given in `init` (`tuning`).
+  test('has the tuning picker disabled', async () => {
+    const html = await documentAt('/')
+    const picker = /<button[^>]*id="tuning-button"[^>]*>/.exec(html)
+
+    expect(picker?.[0]).toContain('aria-disabled="true"')
+    expect(picker?.[0]).toContain('data-disabled')
   })
 
   // The place where the tuner says it is waiting for the microphone is in
@@ -182,7 +204,7 @@ describe('the how-to page, as the build writes it', () => {
     expect(html).toContain('<title>How to use the tuner | OK Tuner</title>')
     expect(html).toContain('Quick tips')
     expect(html).toContain('Nothing is recorded.')
-    expect(html).not.toContain('On / Off')
+    expect(html).not.toContain(TUNER_MARK)
   })
 })
 
@@ -193,7 +215,7 @@ describe('the built-with page, as the build writes it', () => {
     expect(html).toContain('<title>Built with | OK Tuner</title>')
     expect(html).toContain('href="https://foldkit.dev"')
     expect(html).toContain('Web Audio API')
-    expect(html).not.toContain('On / Off')
+    expect(html).not.toContain(TUNER_MARK)
   })
 })
 
@@ -204,7 +226,7 @@ describe('the privacy page, as the build writes it', () => {
     expect(html).toContain('<title>Privacy | OK Tuner</title>')
     expect(html).toContain('Sentry')
     expect(html).toContain('Vercel Web Analytics')
-    expect(html).not.toContain('On / Off')
+    expect(html).not.toContain(TUNER_MARK)
   })
 })
 
