@@ -291,8 +291,8 @@ type Heard = Readonly<{
 // A name that starts with `maybe` holds an `Option`: that is the project's
 // convention (FOLDKIT.md, "Code Style"). `maybeHeard` is None when no note is
 // sounding, and `maybeFailure` is None unless the microphone failed.
-//   isStarting      the tuner was started (by the On / Off button or by a
-//                   choice of tuning) and the microphone is not open yet.
+//   isStarting      the On / Off button was pressed and the microphone is
+//                   not open yet.
 //   isStartingSlow  the same, and it has been so for more than 1.2 seconds
 //                   (`isSlow` in the Model's `Starting` state). Never true
 //                   unless `isStarting` is.
@@ -1121,9 +1121,10 @@ const stringView = (
 // The border divs are the same thin bezel as round the screen.
 //
 // Both controls can be used whenever the app is running, whatever the tuner
-// is doing: `areControlsDisabled`, below, is the one rule for the row. What
-// they do then differs, on purpose. Choosing a tuning switches the tuner
-// on. Changing A4 in the settings menu does not.
+// is doing: `areControlsDisabled`, below, is the one rule for the row.
+// Neither switches the tuner on. The tuning and A4 are preferences, set
+// before or while tuning, and only the On / Off button starts the tuner
+// (0.11.0).
 const controlsView = (
   model: Model,
   tuning: Tuning,
@@ -1256,8 +1257,8 @@ const settingsMenuLook = (display: Display): string =>
 // `model.tuningId`, not in the Listbox. We pass it in as
 // `maybeSelectedValue`. When the person picks an item, the Listbox's update
 // reports a `Selected` OutMessage (a fact a child hands up to its parent), and
-// our `update` stores the new id, saves it, and switches the tuner on if it
-// is not on already: `foldTuningListboxOutMessage` in main.ts.
+// our `update` stores the new id and saves it, and does nothing else:
+// `foldTuningListboxOutMessage` in main.ts.
 const tuningPickerView = (
   model: Model,
   tuning: Tuning,
@@ -1295,8 +1296,9 @@ const tuningPickerView = (
       // The picker works whenever the app is running: while the tuner is
       // off, starting, listening, or stopped by a failure. It does not
       // need the microphone, and choosing a tuning is a natural first
-      // move, which also switches the tuner on (`switchOn` in main.ts). In
-      // the original tuner it worked only while listening.
+      // move. A choice changes the tuning and leaves the tuner as it was:
+      // only the On / Off button switches it on. In the original tuner
+      // the picker worked only while listening.
       //
       // It is disabled in one state, `Booting`: the page as the build drew
       // it, before the script has run, when a choice could not be heard.
@@ -1483,12 +1485,12 @@ const tuningPickerView = (
 // What closing does to the field is decided in main.ts: the Popover reports a
 // `Closed` OutMessage, and `update` puts the applied A4 back in the field.
 //
-// What the menu does not do is start the tuner. The picker beside it does:
-// a choice of tuning says "I want to tune now". The reference pitch is a
-// preference. It is typed a digit at a time and every value in range
-// applies as it is typed, so there is no one moment that is "the choice",
-// and a start can bring up the browser's microphone prompt, which would
-// open over a half-typed number. Opening the menu, typing in it and
+// What the menu does not do is start the tuner, and neither does the
+// picker beside it: only the On / Off button does. The reference pitch is
+// a preference. It is also typed a digit at a time, and every value in
+// range applies as it is typed, so there is no one moment that is "the
+// choice", and a start can bring up the browser's microphone prompt, which
+// would open over a half-typed number. Opening the menu, typing in it and
 // closing it leave the tuner as it was, in every state (story.test.ts,
 // "the settings menu while the tuner is ...").
 const settingsMenuView = (

@@ -35,7 +35,7 @@ const SECTIONS: ReadonlyArray<Section> = [
     title: 'Your microphone',
     paragraphs: [
       [
-        'The tuner listens only while it is switched on. Pressing On / Off switches it on, and so does choosing a tuning. The sound is analysed in your browser, on your device. It is never recorded and never sent anywhere.',
+        'The tuner listens only while it is switched on, and only the On / Off button switches it on. The sound is analysed in your browser, on your device. It is never recorded and never sent anywhere.',
       ],
     ],
   },
