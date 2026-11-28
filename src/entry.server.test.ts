@@ -140,7 +140,7 @@ describe('the tuner page, as the build writes it', () => {
 
   // The tuning picker is written disabled for the same reason. It is the
   // one time it is: once the app is running the picker can be used whether
-  // the tuner is on or off, and a choice made in it switches the tuner on.
+  // the tuner is on or off.
   // A choice made in a page that is still a drawing would be lost. The
   // pattern finds the opening tag of the picker's button by its id, which
   // the Listbox builds from the id it was given in `init` (`tuning`).
