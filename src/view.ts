@@ -339,8 +339,8 @@ const quietDisplay: Display = {
 // render with no extra code), `shownCents`, `intonation` and `isInTune`.
 const toDisplay = (model: Model): Display =>
   TunerState.match(model.tuner, {
-    // Drawn like Off, with one difference: the power button and the
-    // tuning picker are disabled.
+    // Drawn like Off, with one difference: the power button, the tuning
+    // picker and the settings menu are disabled.
     Booting: () => ({ ...quietDisplay, isBooting: true }),
     Off: () => quietDisplay,
     // `attempt`, the other field of this state, is `update`'s business: the
@@ -1119,6 +1119,11 @@ const stringView = (
 // text, so a long tuning name is cut short with an ellipsis (`truncate`, in
 // `tuningPickerView`) and does not push the row wider.
 // The border divs are the same thin bezel as round the screen.
+//
+// Both controls can be used whenever the app is running, whatever the tuner
+// is doing: `areControlsDisabled`, below, is the one rule for the row. What
+// they do then differs, on purpose. Choosing a tuning switches the tuner
+// on. Changing A4 in the settings menu does not.
 const controlsView = (
   model: Model,
   tuning: Tuning,
@@ -1143,6 +1148,25 @@ const controlsView = (
     ],
   )
 
+// Whether the two controls of this row, the tuning picker and the settings
+// menu, are out of use. They are in one state only, `Booting`: the page as
+// the build drew it, before the script has run, when a choice or a typed
+// number could not be heard (see `powerButtonView`, which is disabled then
+// for the same reason). Once the app is running both work, while the tuner
+// is off, starting, listening, or stopped by a failure: neither needs the
+// microphone.
+//
+// The rule is written once, here, and read by everything that depends on
+// it: the `isDisabled` input of each component, the classes of each button
+// (`tuningPickerLook`, `settingsMenuLook`) and the picker's caret. Until
+// 0.10.0 each control wrote its own condition, and the two differed: the
+// picker worked while the tuner was off and the menu beside it did not. A
+// state added to the tuner later is decided here for both.
+//
+// The On / Off button is not covered. Its rule is another one: it is also
+// disabled while the tuner is starting (`powerButtonView`).
+const areControlsDisabled = (display: Display): boolean => display.isBooting
+
 // The classes of the picker's button that depend on whether it can be used.
 //   - While the app is running, in every state of the tuner: full-strength
 //     text, the pointing hand, and brighter text under the pointer. That
@@ -1160,8 +1184,27 @@ const controlsView = (
 // that text needs, and `text-blue-100/80` measures 10.5. The hover colour
 // is the same text at full opacity, so it can only measure higher.
 const tuningPickerLook = (display: Display): string =>
-  display.isBooting
+  areControlsDisabled(display)
     ? 'cursor-default text-blue-100/55'
+    : 'cursor-pointer text-blue-100/80 hover:text-blue-100'
+
+// The same for the settings button, whose content is an icon: the three
+// dots take the text colour (the icon is drawn with `currentColor`).
+//   - While the app is running, in every state of the tuner: the strength
+//     of the picker's text, the pointing hand, and a brighter icon under
+//     the pointer. Until 0.10.0 the dots were at full strength only while
+//     the tuner was listening.
+//   - Before the app is running: a tenth of that, the ordinary cursor and
+//     no change under the pointer. The dots can be this faint where the
+//     picker's text cannot. They say nothing that has to be read, and a
+//     faded icon is what says "not now" (FINDINGS.md, "The chosen tuning
+//     can be read while the tuner is off"). The button keeps its name for
+//     a screen reader in either case.
+// A Popover, like a Listbox, leaves the native `disabled` attribute off its
+// button, so the cursor and the hover colour have to be chosen here.
+const settingsMenuLook = (display: Display): string =>
+  areControlsDisabled(display)
+    ? 'cursor-default text-blue-100/10'
     : 'cursor-pointer text-blue-100/80 hover:text-blue-100'
 
 // The tuning picker: a `@foldkit/ui` Listbox, embedded as a Submodel.
@@ -1256,13 +1299,13 @@ const tuningPickerView = (
       // the original tuner it worked only while listening.
       //
       // It is disabled in one state, `Booting`: the page as the build drew
-      // it, before the script has run, when a choice could not be heard
-      // (see `powerButtonView`, which is disabled then for the same
-      // reason). A disabled Listbox marks its button `aria-disabled="true"`
+      // it, before the script has run, when a choice could not be heard.
+      // The rule is `areControlsDisabled`, shared with the settings menu.
+      // A disabled Listbox marks its button `aria-disabled="true"`
       // and `data-disabled` and leaves the handlers off, so it cannot open
       // and sends no Message. It can still take focus and be read, name
       // and all: the native `disabled` attribute is not used.
-      isDisabled: display.isBooting,
+      isDisabled: areControlsDisabled(display),
       // Called once for each option. The Listbox renders the option's element
       // (with its role, id, `aria-selected` and click handler). We return
       // the classes for that element and the Html to put inside it. The
@@ -1297,7 +1340,7 @@ const tuningPickerView = (
           // The caret is the sign that the button opens something, so it
           // is the part that fades while the button cannot be opened.
           Icon.caretDown(
-            `h-3 w-3 shrink-0 ${display.isBooting ? 'opacity-30' : 'opacity-70'}`,
+            `h-3 w-3 shrink-0 ${areControlsDisabled(display) ? 'opacity-30' : 'opacity-70'}`,
           ),
         ],
       ),
@@ -1439,6 +1482,15 @@ const tuningPickerView = (
 //
 // What closing does to the field is decided in main.ts: the Popover reports a
 // `Closed` OutMessage, and `update` puts the applied A4 back in the field.
+//
+// What the menu does not do is start the tuner. The picker beside it does:
+// a choice of tuning says "I want to tune now". The reference pitch is a
+// preference. It is typed a digit at a time and every value in range
+// applies as it is typed, so there is no one moment that is "the choice",
+// and a start can bring up the browser's microphone prompt, which would
+// open over a half-typed number. Opening the menu, typing in it and
+// closing it leave the tuner as it was, in every state (story.test.ts,
+// "the settings menu while the tuner is ...").
 const settingsMenuView = (
   model: Model,
   display: Display,
@@ -1465,13 +1517,25 @@ const settingsMenuView = (
       // Below the button, with the right edges in line. The fields mean the
       // same as for the Listbox. Popover requires `anchor`.
       anchor: { placement: 'bottom-end', gap: 4, padding: 8 },
-      // The menu works only while the tuner is listening, as in the
-      // original. In every other state its button is disabled and the
-      // three dots are drawn at a tenth of their strength. The tuning
-      // picker beside it has worked while the tuner is off since 0.9.0.
-      // Whether this menu should too is an open question
-      // (docs/backlog.md).
-      isDisabled: !display.isListening,
+      // The menu works whenever the app is running: while the tuner is
+      // off, starting, listening, or stopped by a failure. A returning
+      // visitor can see what A4 is set to, and change it, without switching
+      // on first. In the original tuner, and here until 0.10.0, it worked
+      // only while listening.
+      //
+      // It is disabled in one state, `Booting`, by the rule it shares with
+      // the picker (`areControlsDisabled`). A disabled Popover marks its
+      // button `aria-disabled="true"` and `data-disabled` and leaves the
+      // handlers off, so the menu cannot open and sends no Message.
+      //
+      // NOTE: `isDisabled` reaches the button only. The panel is drawn from
+      // the Popover's own Model, so a menu that is open stays open and
+      // usable whatever this says. That is harmless now: the menu cannot be
+      // opened in `Booting`, and no state the tuner moves to afterwards
+      // disables it. When the menu worked only while listening, a
+      // microphone lost with the menu open left the panel open under a
+      // disabled button.
+      isDisabled: areControlsDisabled(display),
       // Receives the bundles and returns the markup. The outer div is a
       // positioned wrapper round the button, as in Foldkit's own Popover
       // examples.
@@ -1481,12 +1545,14 @@ const settingsMenuView = (
           [
             // A plain <button> element: the Popover's bundle already carries
             // `type="button"` and the handlers, so `Button.view` is not
-            // needed. The spread comes first and our class after it.
+            // needed. The spread comes first and our class after it. The
+            // last part of the class list is `settingsMenuLook`: the dots'
+            // strength, the cursor and the hover colour.
             h.button(
               [
                 ...button,
                 h.Class(
-                  `grid h-[38px] place-items-center rounded-md bg-oxford-dark px-3 py-2 leading-none ${display.isListening ? 'cursor-pointer text-blue-100/80' : 'text-blue-100/10'}`,
+                  `grid h-[38px] place-items-center rounded-md bg-oxford-dark px-3 py-2 leading-none ${settingsMenuLook(display)}`,
                 ),
               ],
               [Icon.dotsThreeVertical('h-4 w-4')],

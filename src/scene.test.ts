@@ -1439,74 +1439,107 @@ describe('what a screen reader is told', () => {
   // is its whole name. The field is a number field, which has the role
   // `spinbutton`, and its name is the visible label beside it.
   //
-  // `Mount.expectHas` with a Mount built from its definition checks the
-  // arguments too. `focusSelector` is how the view asks the Popover to put
-  // focus in the field when the menu opens: the panel's Mount focuses the
-  // element that selector finds, once it has placed the panel. A scene
-  // runs no Mount, so this shows only that the view asked. That focus
-  // really lands in the field, and returns to the button on closing, was
-  // checked in headless Chrome.
-  test('the settings menu names its parts, and asks for focus in the A4 field', () => {
+  // `describe.each` runs the group once for each row: with the tuner
+  // listening, off, and stopped by a failure. Since 0.10.0 the menu opens
+  // in all three, and everything it does for a keyboard and a screen reader
+  // must hold in each. (Starting is left out only because it is the same
+  // page as off with a busy On / Off button. "controls", below, shows the
+  // menu is enabled there too.)
+  describe.each([
+    ['listening', listening()],
+    ['off', offModel],
+    ['failed', failedModel],
+  ])('the settings menu, with the tuner %s', (_name, start) => {
     const settingsMenu = role('button', { name: 'Tuner settings' })
+    const a4Field = role('spinbutton', { name: 'A4 (Hz)' })
+    const panel = role('group', { name: 'Tuner settings' })
 
-    scene(
-      { update, view },
-      given(listening()),
-      click(settingsMenu),
-      Mount.expectHas(
-        Popover.AnchorPopover({
-          buttonId: 'a4-button',
-          anchor: { placement: 'bottom-end', gap: 4, padding: 8 },
-          focusSelector: '#a4-input',
-          arrowId: 'a4-arrow',
-        }),
-      ),
-      ...acknowledgeSettingsMenu,
-      expect(role('spinbutton', { name: 'A4 (Hz)' })).toHaveAttr(
-        'id',
-        'a4-input',
-      ),
-      // The visible label is a real `<label>` tied to the field.
-      expect(text('A4 (Hz)')).toHaveAttr('htmlFor', 'a4-input'),
-      // The panel can take focus, so it has a role and a name.
-      expect(role('group', { name: 'Tuner settings' })).toExist(),
-      // Closing by the button returns focus to it: the Popover's own
-      // Command, and nothing else.
-      click(settingsMenu),
-      Command.resolveAllExact([
-        Popover.FocusButton,
-        Popover.Message.CompletedFocusButton(),
-      ]),
-      settingsMenuGone(),
-    )
-  })
-
-  // Tab and Shift+Tab in the A4 field close the menu and hand focus back
-  // to the settings button. Left to the browser, Tab would go to the first
-  // link of the page: an open Popover moves its panel to the start of the
-  // document, and the keyboard follows the document.
-  //
-  // `keydown(locator, key, modifiers)` calls the element's keydown
-  // handlers the way `click` calls its click handlers. `expectHandled`
-  // passes when the handler produced a Message. For a handler attached
-  // with `h.OnKeyDownPreventDefault`, producing a Message is what makes
-  // Foldkit call `preventDefault`, which stops the browser from moving
-  // focus by itself. `expectIgnored` passes when it produced none.
-  test.each([
-    ['Tab', {}],
-    ['Shift+Tab', { shiftKey: true }],
-  ])(
-    '%s in the A4 field closes the menu and returns focus to its button',
-    (_, modifiers) => {
-      const settingsMenu = role('button', { name: 'Tuner settings' })
-      const a4Field = role('spinbutton', { name: 'A4 (Hz)' })
-
+    // `Mount.expectHas` with a Mount built from its definition checks the
+    // arguments too. `focusSelector` is how the view asks the Popover to
+    // put focus in the field when the menu opens: the panel's Mount focuses
+    // the element that selector finds, once it has placed the panel. A
+    // scene runs no Mount, so this shows only that the view asked. That
+    // focus really lands in the field, and returns to the button on
+    // closing, was checked in headless Chrome, with the tuner on and off.
+    test('it names its parts, and asks for focus in the A4 field', () => {
       scene(
         { update, view },
-        given(listening()),
+        given(start),
+        // Closed: the button is not reported as disabled, and says that it
+        // is not expanded.
+        expect(settingsMenu).toBeEnabled(),
+        expect(settingsMenu).toHaveAttr('aria-expanded', 'false'),
+        click(settingsMenu),
+        Mount.expectHas(
+          Popover.AnchorPopover({
+            buttonId: 'a4-button',
+            anchor: { placement: 'bottom-end', gap: 4, padding: 8 },
+            focusSelector: '#a4-input',
+            arrowId: 'a4-arrow',
+          }),
+        ),
+        ...acknowledgeSettingsMenu,
+        expect(a4Field).toHaveAttr('id', 'a4-input'),
+        // The visible label is a real `<label>` tied to the field.
+        expect(text('A4 (Hz)')).toHaveAttr('htmlFor', 'a4-input'),
+        // The panel can take focus, so it has a role and a name.
+        expect(panel).toExist(),
+        // Closing by the button returns focus to it: the Popover's own
+        // Command, and nothing else.
+        click(settingsMenu),
+        Command.resolveAllExact([
+          Popover.FocusButton,
+          Popover.Message.CompletedFocusButton(),
+        ]),
+        settingsMenuGone(),
+      )
+    })
+
+    // Tab and Shift+Tab in the A4 field close the menu and hand focus back
+    // to the settings button. Left to the browser, Tab would go to the
+    // first link of the page: an open Popover moves its panel to the start
+    // of the document, and the keyboard follows the document.
+    //
+    // `keydown(locator, key, modifiers)` calls the element's keydown
+    // handlers the way `click` calls its click handlers. `expectHandled`
+    // passes when the handler produced a Message. For a handler attached
+    // with `h.OnKeyDownPreventDefault`, producing a Message is what makes
+    // Foldkit call `preventDefault`, which stops the browser from moving
+    // focus by itself. `expectIgnored` passes when it produced none.
+    test.each([
+      ['Tab', {}],
+      ['Shift+Tab', { shiftKey: true }],
+    ])(
+      '%s in the A4 field closes the menu and returns focus to its button',
+      (_, modifiers) => {
+        scene(
+          { update, view },
+          given(start),
+          click(settingsMenu),
+          ...acknowledgeSettingsMenu,
+          keydown(a4Field, 'Tab', modifiers),
+          expectHandled(),
+          Command.resolveAllExact([
+            Popover.FocusButton,
+            Popover.Message.CompletedFocusButton(),
+          ]),
+          settingsMenuGone(),
+          expect(settingsMenu).toHaveAttr('aria-expanded', 'false'),
+          expect(a4Field).toBeAbsent(),
+        )
+      },
+    )
+
+    // The panel can hold focus itself, after a click on its padding. From
+    // there Shift+Tab would go to the last link of the page, so it is taken
+    // too, with the same result.
+    test('Shift+Tab on the panel itself closes the menu and returns focus to its button', () => {
+      scene(
+        { update, view },
+        given(start),
         click(settingsMenu),
         ...acknowledgeSettingsMenu,
-        keydown(a4Field, 'Tab', modifiers),
+        keydown(panel, 'Tab', { shiftKey: true }),
         expectHandled(),
         Command.resolveAllExact([
           Popover.FocusButton,
@@ -1514,70 +1547,42 @@ describe('what a screen reader is told', () => {
         ]),
         settingsMenuGone(),
         expect(settingsMenu).toHaveAttr('aria-expanded', 'false'),
-        expect(a4Field).toBeAbsent(),
       )
-    },
-  )
+    })
 
-  // The panel can hold focus itself, after a click on its padding. From
-  // there Shift+Tab would go to the last link of the page, so it is taken
-  // too, with the same result.
-  test('Shift+Tab on the panel itself closes the menu and returns focus to its button', () => {
-    const settingsMenu = role('button', { name: 'Tuner settings' })
-
-    scene(
-      { update, view },
-      given(listening()),
-      click(settingsMenu),
-      ...acknowledgeSettingsMenu,
-      keydown(role('group', { name: 'Tuner settings' }), 'Tab', {
-        shiftKey: true,
-      }),
-      expectHandled(),
-      Command.resolveAllExact([
-        Popover.FocusButton,
-        Popover.Message.CompletedFocusButton(),
-      ]),
-      settingsMenuGone(),
-      expect(settingsMenu).toHaveAttr('aria-expanded', 'false'),
-    )
-  })
-
-  // Every other key in the field is the browser's: digits, the arrows
-  // that step the number, and Escape, which the panel round the field
-  // answers by closing the menu.
-  test('other keys in the A4 field are left to the browser', () => {
-    const settingsMenu = role('button', { name: 'Tuner settings' })
-    const a4Field = role('spinbutton', { name: 'A4 (Hz)' })
-
-    scene(
-      { update, view },
-      given(listening()),
-      click(settingsMenu),
-      ...acknowledgeSettingsMenu,
-      keydown(a4Field, '4'),
-      expectIgnored(),
-      keydown(a4Field, 'ArrowUp'),
-      expectIgnored(),
-      // Tab on the panel itself goes forward into the field, which is the
-      // browser's to do. (Shift+Tab there is taken: the next scene.)
-      keydown(role('group', { name: 'Tuner settings' }), 'Tab'),
-      expectIgnored(),
-      expect(settingsMenu).toHaveAttr('aria-expanded', 'true'),
-      // Escape, to end the scene with the menu closed. It is sent to the
-      // panel, where the Popover's handler is. In a browser an Escape
-      // pressed in the field travels up to the panel by itself. A scene's
-      // `keydown` calls the handlers of the one element it is given.
-      keydown(a4Field, 'Escape'),
-      expectIgnored(),
-      keydown(role('group', { name: 'Tuner settings' }), 'Escape'),
-      expectHandled(),
-      Command.resolveAllExact([
-        Popover.FocusButton,
-        Popover.Message.CompletedFocusButton(),
-      ]),
-      settingsMenuGone(),
-    )
+    // Every other key in the field is the browser's: digits, the arrows
+    // that step the number, and Escape, which the panel round the field
+    // answers by closing the menu.
+    test('other keys in the A4 field are left to the browser', () => {
+      scene(
+        { update, view },
+        given(start),
+        click(settingsMenu),
+        ...acknowledgeSettingsMenu,
+        keydown(a4Field, '4'),
+        expectIgnored(),
+        keydown(a4Field, 'ArrowUp'),
+        expectIgnored(),
+        // Tab on the panel itself goes forward into the field, which is
+        // the browser's to do. (Shift+Tab there is taken: the scene above.)
+        keydown(panel, 'Tab'),
+        expectIgnored(),
+        expect(settingsMenu).toHaveAttr('aria-expanded', 'true'),
+        // Escape, to end the scene with the menu closed. It is sent to the
+        // panel, where the Popover's handler is. In a browser an Escape
+        // pressed in the field travels up to the panel by itself. A scene's
+        // `keydown` calls the handlers of the one element it is given.
+        keydown(a4Field, 'Escape'),
+        expectIgnored(),
+        keydown(panel, 'Escape'),
+        expectHandled(),
+        Command.resolveAllExact([
+          Popover.FocusButton,
+          Popover.Message.CompletedFocusButton(),
+        ]),
+        settingsMenuGone(),
+      )
+    })
   })
 })
 
@@ -1898,15 +1903,28 @@ describe('controls', () => {
     )
   })
 
-  // The settings menu was left as it was in 0.9.0: it can be used only
-  // while the tuner is listening (docs/backlog.md has the question).
+  // The settings menu follows the same rule as the picker, from the same
+  // line of the view (`areControlsDisabled` in src/view.ts): usable whenever
+  // the app is running, since 0.10.0. Until then it worked only while the
+  // tuner was listening, so a returning visitor could not see their A4
+  // without switching on. `toBeEnabled` and `toBeDisabled` go by
+  // `aria-disabled`, which is how a Popover marks its button and what a
+  // screen reader is told.
   test.each([
-    ['before the app is running', firstModel],
     ['off', offModel],
     ['starting', startingModel],
+    ['listening', listening()],
     ['failed', failedModel],
-  ])('%s: the A4 menu is disabled', (_name, start) => {
-    scene({ update, view }, given(start), expect(settingsMenu).toBeDisabled())
+  ])('%s: the settings menu is enabled', (_name, start) => {
+    scene({ update, view }, given(start), expect(settingsMenu).toBeEnabled())
+  })
+
+  test('before the app is running: the settings menu is disabled', () => {
+    scene(
+      { update, view },
+      given(firstModel),
+      expect(settingsMenu).toBeDisabled(),
+    )
   })
 
   // How the picker looks to a pointer follows whether it can be used, as
@@ -1944,12 +1962,40 @@ describe('controls', () => {
     )
   })
 
-  test('the picker and the A4 menu are enabled while listening', () => {
+  // The three dots look as usable as they are: full strength, the pointing
+  // hand and a brighter icon under the pointer in every state but the first,
+  // off included. What says the tuner is off is the rest of the pedal, not
+  // this button. Before the app is running they are drawn at a tenth, with
+  // the ordinary cursor.
+  test.each([
+    ['off', offModel],
+    ['starting', startingModel],
+    ['listening', listening()],
+    ['failed', failedModel],
+  ])(
+    '%s: the settings button is at full strength, with the pointing hand and a hover colour',
+    (_name, start) => {
+      scene(
+        { update, view },
+        given(start),
+        expect(settingsMenu).toHaveClass('text-blue-100/80'),
+        expect(settingsMenu).toHaveClass('cursor-pointer'),
+        expect(settingsMenu).toHaveClass('hover:text-blue-100'),
+        expect(settingsMenu).not.toHaveClass('text-blue-100/10'),
+        expect(settingsMenu).not.toHaveClass('cursor-default'),
+      )
+    },
+  )
+
+  test('before the app is running: the settings button is dimmed, with the ordinary cursor and no hover colour', () => {
     scene(
       { update, view },
-      given(listening()),
-      expect(tuningPicker).toBeEnabled(),
-      expect(settingsMenu).toBeEnabled(),
+      given(firstModel),
+      expect(settingsMenu).toHaveClass('text-blue-100/10'),
+      expect(settingsMenu).toHaveClass('cursor-default'),
+      expect(settingsMenu).not.toHaveClass('text-blue-100/80'),
+      expect(settingsMenu).not.toHaveClass('cursor-pointer'),
+      expect(settingsMenu).not.toHaveClass('hover:text-blue-100'),
     )
   })
 
@@ -2356,6 +2402,125 @@ describe('controls', () => {
       expect(label('A4 (Hz)')).toBeAbsent(),
       // The new pitch outlives the menu.
       expect(title('82.78 Hz')).toHaveAccessibleName('E2'),
+    )
+  })
+
+  // The same click-through with the tuner off or stopped by a failure,
+  // which is how a returning visitor meets the menu: they want to see what
+  // A4 is set to before they tune. Here the two controls of the row part
+  // company, on purpose. A choice of tuning switches the tuner on (the
+  // scenes above). A change of A4 does not: the reference pitch is a
+  // preference, typed a digit at a time, with no one moment that is "the
+  // choice".
+  //
+  // Three things in the scene say that nothing was started. After the
+  // click that opens the menu `Command.expectNone()` passes, and after
+  // typing `Command.expectExact` finds the save alone: a start would have
+  // returned its timer, `WaitBeforeSlowStartHint`, beside it. And the On /
+  // Off button is checked after each step: not pressed, not busy, and still
+  // called "On / Off" where a start would have renamed it "Starting…".
+  //
+  // The chips are drawn in every state, so the new pitch shows on them at
+  // once: low E's target moves from 82.41 Hz to 82.78 Hz while the tuner
+  // stays off.
+  test.each([
+    ['off', offModel],
+    ['failed', failedModel],
+  ])(
+    '%s: the menu opens, A4 is changed and saved, and the tuner is not started',
+    (_name, start) => {
+      const notStarted = [
+        expect(powerButton).toHaveAttr('aria-pressed', 'false'),
+        expect(powerButton).toHaveAttr('aria-busy', 'false'),
+        expect(powerButton).toBeEnabled(),
+        expect(nth(letters, 0)).toHaveClass('opacity-70'),
+      ]
+
+      scene(
+        { update, view },
+        given(start),
+        expect(label('A4 (Hz)')).toBeAbsent(),
+        ...notStarted,
+        click(settingsMenu),
+        Command.expectNone(),
+        ...acknowledgeSettingsMenu,
+        expect(settingsMenu).toHaveAttr('aria-expanded', 'true'),
+        expect(label('A4 (Hz)')).toHaveValue('440'),
+        ...notStarted,
+        type(label('A4 (Hz)'), '442'),
+        Command.expectExact(SavePreferences({ tuningId: 'standard', a4: 442 })),
+        Command.resolve(SavePreferences, Message.SucceededSavePreferences()),
+        expect(label('A4 (Hz)')).toHaveValue('442'),
+        expect(title('82.78 Hz')).toHaveAccessibleName('E2'),
+        ...notStarted,
+        click(settingsMenu),
+        Command.resolveAllExact([
+          Popover.FocusButton,
+          Popover.Message.CompletedFocusButton(),
+        ]),
+        settingsMenuGone(),
+        expect(settingsMenu).toHaveAttr('aria-expanded', 'false'),
+        expect(label('A4 (Hz)')).toBeAbsent(),
+        // A4 is at 442, and the tuner is where it was.
+        expect(title('82.78 Hz')).toHaveAccessibleName('E2'),
+        ...notStarted,
+      )
+    },
+  )
+
+  // After a failure the sentence that says what went wrong stays where it
+  // is while the menu is used: the menu has nothing to do with the
+  // microphone, and using it is not a way to try again.
+  test('failed: using the menu leaves the failure line in place', () => {
+    scene(
+      { update, view },
+      given(failedModel),
+      expect(role('alert')).toHaveText(NOT_FOUND),
+      click(settingsMenu),
+      ...acknowledgeSettingsMenu,
+      type(label('A4 (Hz)'), '442'),
+      Command.resolve(SavePreferences, Message.SucceededSavePreferences()),
+      expect(role('alert')).toHaveText(NOT_FOUND),
+      click(settingsMenu),
+      Command.resolveAllExact([
+        Popover.FocusButton,
+        Popover.Message.CompletedFocusButton(),
+      ]),
+      settingsMenuGone(),
+      expect(role('alert')).toHaveText(NOT_FOUND),
+    )
+  })
+
+  // Junk typed with the tuner off is marked and applies nothing, as while
+  // listening, and closing the menu puts the applied value back: the next
+  // time it opens the field reads 440 again.
+  test('off: junk in the A4 field is marked invalid, and closing the menu puts the value back', () => {
+    scene(
+      { update, view },
+      given(offModel),
+      click(settingsMenu),
+      ...acknowledgeSettingsMenu,
+      type(label('A4 (Hz)'), '39'),
+      Command.expectNone(),
+      expect(label('A4 (Hz)')).toHaveAttr('aria-invalid', 'true'),
+      expect(title('82.41 Hz')).toHaveAccessibleName('E2'),
+      // Escape goes to the panel, where the Popover's handler is.
+      keydown(role('group', { name: 'Tuner settings' }), 'Escape'),
+      Command.resolveAllExact([
+        Popover.FocusButton,
+        Popover.Message.CompletedFocusButton(),
+      ]),
+      settingsMenuGone(),
+      expect(powerButton).toHaveAttr('aria-pressed', 'false'),
+      click(settingsMenu),
+      ...acknowledgeSettingsMenu,
+      expect(label('A4 (Hz)')).toHaveValue('440'),
+      click(settingsMenu),
+      Command.resolveAllExact([
+        Popover.FocusButton,
+        Popover.Message.CompletedFocusButton(),
+      ]),
+      settingsMenuGone(),
     )
   })
 })
