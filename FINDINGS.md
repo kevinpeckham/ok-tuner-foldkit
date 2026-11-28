@@ -8,6 +8,21 @@ Sections: [Why it is built this way](#why-it-is-built-this-way) · [Foldkit and 
 
 ## Why it is built this way
 
+### The settings menu works while the tuner is off, and never starts it (2026-11-28, tuner)
+
+- **What changed.** Until 0.10.0 the three-dot menu, which holds A4, was disabled unless the tuner was listening, as in the original. A returning visitor could not see or change their A4 without switching on and answering the microphone prompt. Kevin's answer to the backlog's question: it should work while the tuner is off, without starting the tuner.
+- **Only the view changed.** `applyA4Input`, the Popover's fold and its `Closed` handler never read the tuner's state: the menu was held back by `isDisabled: !display.isListening` alone. `update` does today what it did before, in every state.
+- **One rule for the row of controls.** `areControlsDisabled` in `src/view.ts` returns `display.isBooting`, and the picker and the menu both read it, for `isDisabled`, for their classes and for the picker's caret. Before, the picker's rule was written inline three times and the menu had another. The On / Off button keeps its own rule: it is also disabled while starting.
+- **Why A4 does not start the tuner, when a tuning does.** A choice of tuning says "I want to tune now". The reference pitch is a preference. It is also typed a digit at a time, and every value in range applies as it is typed, so there is no one Message that is "the choice", and a start can bring up the browser's microphone prompt, which would open over a half-typed number. The cost is two neighbouring controls that differ. Accepted.
+- **Escape puts back what was half typed, not what was applied.** With "44" in the field, Escape (or Tab, or a click outside) closes the menu and the field reads 440 next time. A value in range has already been applied and saved when it was typed, so Escape after "442" leaves A4 at 442. Seen in headless Chrome with the tuner off. It was the same while listening.
+- **While starting, and when a start finishes.** The menu opens while the browser is still asking for the microphone, and A4 can be changed then. When the microphone opens the tuner starts listening under the open menu: the panel stays, and focus stays in the field (seen with the microphone's answer held back three seconds).
+- **After a failure.** The menu works, the failure line stays where it is, and using the menu does not try the microphone again (one `getUserMedia` call, before and after).
+- **A microphone lost with the menu open.** The backlog had this as a defect: the panel stayed open under a button that had just become disabled and still said it was expanded. Now the button stays enabled, so there is nothing wrong left: the panel stays open with focus in the field and the half-typed text in it, a value typed then applies and is saved, Escape closes it with focus back on the button, and the "microphone was disconnected" line shows beside it. A failure does not close the menu on purpose: it would drop what the person was typing because of something that happened elsewhere.
+- **How it looks.** The three dots at the strength of the picker's text (`text-blue-100/80`), the pointing hand and a brighter icon under the pointer, whenever the menu can be used, off included. A tenth of that, with the ordinary cursor, only while booting. The hover colour is new for this button in every state. What says the tuner is off is the rest of the pedal. Looked at on screenshots at 1280 and 375 px.
+- **What a screen reader is given.** While off the button is "Tuner settings", not disabled, not expanded (Chrome's accessibility tree). Open, it is expanded, the panel is a group of the same name and the field is "A4 (Hz)", focused. None of the names changed.
+- **Words a visitor reads.** The how-to page's tip about the menu and the Privacy page's sentence about what switches the tuner on were read against the new behaviour and left as they are: both are still true, because A4 does not switch anything on.
+- **Where.** `areControlsDisabled`, `settingsMenuLook` and `settingsMenuView` in `src/view.ts`; the comments at `applyA4Input` and `foldA4PopoverOutMessage` in `src/main.ts`; "the settings menu while the tuner is ..." in `src/story.test.ts`; "controls" and "the settings menu, with the tuner ..." in `src/scene.test.ts`; the design is `docs/superpowers/specs/2026-11-26-settings-while-off-design.md`.
+
 ### Choosing a tuning switches the tuner on, by the same code as the button (2026-11-28, tuner)
 
 - **What changed.** Until 0.9.0 the tuning picker was disabled unless the tuner was listening, as in the original. Someone who wanted the bass had to switch on and answer the microphone prompt first. Kevin's answer to the backlog's question: the picker should work while the tuner is off, and it is reasonable that changing it turns the tuner on. Both were built.
@@ -20,7 +35,7 @@ Sections: [Why it is built this way](#why-it-is-built-this-way) · [Foldkit and 
 - **How it looks.** Full-strength text, the pointing hand and a brighter text under the pointer whenever it can be used, off included. Dimmed only while booting. What says the tuner is off is the rest of the pedal: the dark light, the empty screen, the dimmed chips. Looked at on a screenshot at 1280 and 375 px. The hover colour is new in every state: the picker had none.
 - **Where a visitor is told.** The how-to page's first paragraph, and one sentence on the Privacy page, which still says the tuner listens only while it is switched on. Nothing was added to the tuner's face: the "Starting…" button and, after 1.2 seconds, the waiting line already say what is happening, whichever control started it (seen with the microphone's answer held back three seconds).
 - **What a screen reader is given.** While off the picker is no longer exposed as disabled (Chrome's accessibility tree), and its name is unchanged. After a choice, focus is back on the picker's button. Nothing announces that the tuner has started, as nothing does after a press of the button beyond the button's own state (`docs/backlog.md`).
-- **The settings menu was left alone.** It is usable only while the tuner is listening. A question for Kevin, in the backlog.
+- **The settings menu was left alone then.** It followed in 0.10.0, without starting the tuner ("The settings menu works while the tuner is off, and never starts it", above).
 - **Where.** `startTuner`, `switchOn`, `foldTuningListboxOutMessage` and `ClickedPower` in `src/main.ts`; `tuningPickerView` and `tuningPickerLook` in `src/view.ts`; "choosing a tuning while the tuner is not on" in `src/story.test.ts`; "controls" in `src/scene.test.ts`; the design is `docs/superpowers/specs/2026-11-26-picker-while-off-design.md`.
 
 ### What is still unheard (2026-11-27, screen readers)
@@ -82,7 +97,7 @@ Version 0.8.0 made the tuner usable without sight, and nobody listened to it: no
 - **Symptom.** While off, the picker's text was at 5% and the chips' letters at 10%, as in the original: 1.07 and 1.09 to 1. The tuner looked as if it had no tuning.
 - **Fix.** The picker's text is `text-blue-100/55`, 5.22 to 1 against the button (4.5 asked for; the live state is 10.5). The letters are at `opacity-70`, 3.44 to 1 against the chip (3 asked for; live is 6.1). The caret fades to 30% while the picker cannot be opened, and the three dots stay at 10%: the icons are what says "not now".
 - **How it was measured.** Computed colours composited in a canvas in the page, so alpha and opacity are counted, then the WCAG ratio.
-- **Not changed then.** The picker and the menu stayed disabled while off. Since 0.9.0 the picker works while off and is drawn at full strength, 10.53 to 1, and `text-blue-100/55` is its look only before the app is running ("Choosing a tuning switches the tuner on, by the same code as the button", above). The chips and the three dots are as described here.
+- **Not changed then.** The picker and the menu stayed disabled while off. Since 0.9.0 the picker works while off and is drawn at full strength, 10.53 to 1, and `text-blue-100/55` is its look only before the app is running ("Choosing a tuning switches the tuner on, by the same code as the button", above). The chips are as described here. Since 0.10.0 the settings menu works while off too, and its three dots are at a tenth only before the app is running ("The settings menu works while the tuner is off, and never starts it", above).
 - **Where.** `tuningPickerView` and `stringView` in `src/view.ts`; the classes are pinned in `src/scene.test.ts`.
 
 ### How dark the failure line has to be (2026-11-27, look)
@@ -227,7 +242,7 @@ Version 0.8.0 made the tuner usable without sight, and nobody listened to it: no
 ### A prerendered page looks ready before it is (2026-11-25, prerender)
 
 - **Symptom.** The tuner was drawn before the script had run, and a press on On / Off in that time was lost: nothing replays it. With the script held back three seconds, a click at 0.14 s left the tuner off. Found by the review of the prerender branch.
-- **Fix.** The tuner has a fifth state, `Booting`, which is where every visit starts and what the build draws. In it the On / Off button is disabled and dimmed, and since 0.9.0 so is the tuning picker, which works in every other state. The first Message the running app sends itself, `CompletedLoadPreferences`, moves the tuner to `Off`, so the button comes alive the moment a press can be heard.
+- **Fix.** The tuner has a fifth state, `Booting`, which is where every visit starts and what the build draws. In it the On / Off button is disabled and dimmed, and so are the tuning picker (since 0.9.0) and the settings menu (since 0.10.0), which work in every other state. The first Message the running app sends itself, `CompletedLoadPreferences`, moves the tuner to `Off`, so the button comes alive the moment a press can be heard.
 - **Why a state and not a flag.** The first version was a boolean, `isReady`, beside the tuner's state. FOLDKIT.md ("Code Style") asks for a union variant where a flag would allow combinations that mean nothing, such as "not ready" and "listening".
 - **What a visitor sees.** On a fast connection the button is alive before the page is first painted. On a slow one it is dimmed until the script has loaded.
 - **Where.** `TunerState` and `CompletedLoadPreferences` in `src/main.ts`; `powerButtonView` in `src/view.ts`; "before the app is running" in `src/scene.test.ts`.
@@ -293,6 +308,13 @@ Version 0.8.0 made the tuner usable without sight, and nobody listened to it: no
 - **Why.** The design said both "the note turns green in tune" and "colours match the original". In the live original the green class is overridden and never shows. Kevin looked at the result and kept it as it is.
 
 ## Foldkit and Effect
+
+### A Popover's `isDisabled` reaches its button, not an open panel (2026-11-28, Foldkit)
+
+- **What happens.** `Popover.view` uses `isDisabled` in one place: the button's attributes. Disabled, the button gets `aria-disabled="true"` and `data-disabled` and loses its four handlers (pointer down, key down, key up, click). The panel and the backdrop are drawn from the Popover's own Model (`isOpen`, or leaving), whatever `isDisabled` says (`repos/foldkit/packages/ui/src/popover/index.ts`, where `buttonAttributes` and `panelAttributes` are built).
+- **So a menu that is open when it becomes disabled stays open,** with its Escape handler, its backdrop and everything in it working, under a button that reports itself disabled and expanded at once. That was the settings menu's edge until 0.10.0, when the microphone was lost with the menu open.
+- **What to do.** Either never disable a Popover in a state it can be open in, which is where this app is now (disabled only in `Booting`, where it cannot have been opened), or close it from `update` on the way into that state, with `Popover.close` folded by `Update.foldChildStep` as `ChangedUrl` does.
+- **Where.** The NOTE at `isDisabled` in `settingsMenuView`, `src/view.ts`.
 
 ### A Listbox reports a choice of the option already chosen, and nothing short of a choice (2026-11-28, Foldkit)
 
@@ -523,6 +545,21 @@ Version 0.8.0 made the tuner usable without sight, and nobody listened to it: no
 - **How it was checked.** The comments were added without touching code: each file, with comments stripped, was compared before and after.
 
 ## Testing
+
+### A test for code that did not change is run once against a broken copy (2026-11-28, tests)
+
+- **The trouble.** Making the settings menu work while the tuner is off changed the view and nothing in `update`. So the new stories ("a valid A4 leaves the tuner alone", in six states) passed the first time they ran. A test that has never failed has not been shown to check anything.
+- **What was done.** `update` was broken three ways, one at a time, and the suite run each time: a valid A4 also calling `switchOn` (7 tests failed), the Popover's `Opened` calling it (22), and `Closed` calling it (25). Then `areControlsDisabled` returning `false` always (8, among them the server-entry test for the prerendered button). The file was put back from a saved copy each time ("Put a broken line back from a saved copy", below).
+- **What makes the stories able to fail.** Each compares the whole Model with the one before (`toEqual` against `modifyFields(start, { ... })` with only the fields the Message may touch), and names every Command with `Command.expectExact`. A start changes `tuner` and `startCount` and returns `WaitBeforeSlowStartHint`, so it cannot hide.
+- **Where.** "the settings menu while the tuner is ..." in `src/story.test.ts`.
+
+### Playwright will not click a button that sits under its own menu's backdrop (2026-11-28, tests)
+
+- **Symptom.** In headless Chrome, `settings.click()` with the settings menu open timed out: "`<div class="fixed inset-0 z-10">` from `#foldkit-portal-root` subtree intercepts pointer events".
+- **Cause.** The open Popover's backdrop covers the whole window above the page, the button included. A person's click where the button is lands on the backdrop, whose handler closes the menu, so to them the button "toggles". Playwright checks that the element it was asked to click is the one that would receive the click, and refuses.
+- **Fix.** Click by position: `page.mouse.click` at the middle of the button's box. That is the click a person makes. In a Scene, `click(settingsMenu)` on the open menu goes to the button's own handler instead, which closes it as well, so the two tests reach the same end by different handlers.
+- **Also.** A count of `getUserMedia` calls kept on `window` is lost on a reload. The browser script keeps it in `sessionStorage`, so "the microphone was never asked for" holds across the reload that checks the saved A4.
+- **Where.** `settings-while-off.ts` in the session's smoke folder ("Checking the real page in headless Chrome, with and without a microphone", below).
 
 ### Words on a page are a poor sign that a control is there (2026-11-28, tests)
 
