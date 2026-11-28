@@ -212,9 +212,10 @@ const SLOW_START_DELAY = Duration.millis(1200)
 //              once (FINDINGS.md, "A prerendered page looks ready before it
 //              is")
 //   Off        the tuner is off and the microphone is closed
-//   Starting   the button was pressed, and the permission prompt or the
-//              start of the audio is pending. Carries which start this is,
-//              and whether it has been going long enough to say so
+//   Starting   the On / Off button was pressed or a tuning was chosen, and
+//              the permission prompt or the start of the audio is pending.
+//              Carries which start this is, and whether it has been going
+//              long enough to say so
 //   Listening  the microphone is open and readings are arriving
 //   Failed     the microphone could not be opened; carries the reason
 //
@@ -222,6 +223,7 @@ const SLOW_START_DELAY = Duration.millis(1200)
 // can:
 //   Booting      --CompletedLoadPreferences-->    Off
 //   Off, Failed  --ClickedPower-->                Starting
+//   Off, Failed  --a tuning is chosen-->          Starting (see `switchOn`)
 //   Starting     --CompletedWaitBeforeSlowStartHint-->
 //                                                 Starting (now slow)
 //   Starting     --SucceededAcquireMicrophone-->  Listening
@@ -237,8 +239,8 @@ export const TunerState = defineTaggedUnion({
   Booting: {},
   Off: {},
   Starting: {
-    // Which start this is: 1 for the first press of the visit that started
-    // the tuner, 2 for the next, taken from `startCount` in the Model. It
+    // Which start this is: 1 for the first start of the visit, 2 for the
+    // next, taken from `startCount` in the Model. It
     // is here so that a timer can be matched to the start it was set for:
     // see WaitBeforeSlowStartHint.
     attempt: Schema.Number,
@@ -929,6 +931,56 @@ const failWith = (
   }),
 })
 
+// Starts the tuner. This is the one piece of code that does, whatever asked
+// for it: the On / Off button and a choice in the tuning picker both arrive
+// here, through `switchOn` below, so the two cannot start the tuner in
+// different ways.
+//
+// The Model counts one more start, and the tuner moves to Starting with
+// that count as its `attempt`. Nothing here opens the microphone. Starting
+// is a state in which the managed resource below requires it, so the
+// runtime opens it, and that is the moment the browser may ask the person
+// for permission.
+//
+// The one Command is the timer for this attempt (WaitBeforeSlowStartHint).
+// `attempt` is worked out once and used three times, so the Model, the
+// state and the Command cannot disagree about which start this is.
+const startTuner = (model: Model): Update.Return<Model, Message> => {
+  const attempt = model.startCount + 1
+
+  return {
+    model: modifyFields(model, {
+      startCount: () => attempt,
+      tuner: () => TunerState.Starting({ attempt, isSlow: false }),
+    }),
+    commands: [WaitBeforeSlowStartHint({ attempt })],
+  }
+}
+
+// The person has asked for the tuner to be on, by pressing On / Off or by
+// choosing a tuning. Whether that starts anything depends on the state:
+//   Off, Failed          start it (after a failure, this is how to retry)
+//   Starting, Listening  it is on already, or on its way: nothing to do, and
+//                        no second timer
+//   Booting              the app is not running yet. The view disables both
+//                        controls then, so nothing should arrive, and
+//                        anything that did changes nothing
+//
+// This is the one place that says which states a start may come from. It
+// is written as an `Update.Step`: a function from a Model to the usual
+// `{ model, commands }`. That lets it be called directly, as the
+// ClickedPower handler does, and also be one of the steps of
+// `Update.combine`, as it is for a chosen tuning
+// (`foldTuningListboxOutMessage` below).
+const switchOn: Update.Step<Model, Message> = model =>
+  TunerState.match(model.tuner, {
+    Booting: () => ({ model }),
+    Off: () => startTuner(model),
+    Starting: () => ({ model }),
+    Listening: () => ({ model }),
+    Failed: () => startTuner(model),
+  })
+
 // The next four declarations wire the two child components into `update`.
 //
 // A child component in Foldkit (a Submodel) has its own Model, Message and
@@ -955,15 +1007,42 @@ const failWith = (
 // The Listbox has one OutMessage, `Selected`: the person picked an item.
 // `value` is the id of the tuning. The Listbox does not remember what is
 // selected. This app does, in `tuningId`, and saves it.
+//
+// A choice also switches the tuner on if it is not on already (Kevin,
+// 2026-11-28). Someone who opens the list and picks "Bass - Standard" wants
+// to tune a bass, and should not have to find a second button first. So
+// the handler is two steps, run one after the other by `Update.combine`,
+// which hands each step the Model the one before returned and gathers
+// their Commands:
+//   1. store the tuning and return the save, whatever the tuner is doing;
+//   2. `switchOn`, the same step the On / Off button takes. From Off or
+//      Failed it starts the tuner, and while the tuner is starting or
+//      listening it does nothing, so a choice then only changes the tuning.
+//
+// NOTE: `Selected` arrives for the tuning that is already chosen as well.
+// The Listbox's update cannot tell: the selection is ours, passed to its
+// view, and its update never sees it. That is wanted here. Picking the
+// same tuning again is still picking one, and it starts the tuner. The
+// save then writes what is already saved.
+//
+// Nothing short of a choice comes this way. Opening the list, moving
+// through it with the pointer or the arrow keys, and closing it with
+// Escape or a click outside are Messages the Listbox keeps to itself, with
+// no OutMessage, so they cannot start the tuner (src/story.test.ts,
+// "opening the list, moving through it and closing it").
 const foldTuningListboxOutMessage = Listbox.OutMessage.match<
   Update.Step<Model, Message>
 >({
   Selected:
     ({ value }) =>
-    model => ({
-      model: modifyFields(model, { tuningId: () => value }),
-      commands: [SavePreferences({ tuningId: value, a4: model.a4 })],
-    }),
+    model =>
+      Update.combine(model, [
+        stepModel => ({
+          model: modifyFields(stepModel, { tuningId: () => value }),
+          commands: [SavePreferences({ tuningId: value, a4: stepModel.a4 })],
+        }),
+        switchOn,
+      ]),
 })
 
 // `Update.foldChild` takes the facts about one child and returns a function,
@@ -1092,29 +1171,6 @@ const enterRoute = (model: Model, nextRoute: AppRoute): Model =>
       }),
   })
 
-// Starts the tuner: from Off, or from Failed to try again.
-//
-// The Model counts one more start, and the tuner moves to Starting with
-// that count as its `attempt`. Nothing here opens the microphone. Starting
-// is a state in which the managed resource below requires it, so the
-// runtime opens it, and that is the moment the browser may ask the person
-// for permission.
-//
-// The one Command is the timer for this attempt (WaitBeforeSlowStartHint).
-// `attempt` is worked out once and used three times, so the Model, the
-// state and the Command cannot disagree about which start this is.
-const startTuner = (model: Model): UpdateReturn => {
-  const attempt = model.startCount + 1
-
-  return {
-    model: modifyFields(model, {
-      startCount: () => attempt,
-      tuner: () => TunerState.Starting({ attempt, isSlow: false }),
-    }),
-    commands: [WaitBeforeSlowStartHint({ attempt })],
-  }
-}
-
 // `update` is the heart of the app: the one function that decides what each
 // Message means. The runtime calls it with the current Model and a Message,
 // one Message at a time, and takes back the next Model and any Commands. It
@@ -1134,27 +1190,28 @@ const startTuner = (model: Model): UpdateReturn => {
 export const update = (model: Model, message: Message) =>
   Message.match<UpdateReturn>(message, {
     // The power button. What a click means depends on the state the tuner is
-    // in, so this is a `match` inside a `match`. Note what is absent: nothing
-    // here opens or closes a microphone. Moving to Starting is enough,
-    // because the managed resource below requires the microphone in that
-    // state and the runtime opens it. Moving to Off is what closes it.
+    // in. While it is listening, a click switches it off. In every other
+    // state a click asks for the tuner to be on, and `switchOn` above
+    // decides what that takes: a start from Off or Failed, and nothing
+    // while Booting or Starting (the view disables the button in those two,
+    // so no click should arrive at all).
     //
-    // Each handler returns a whole UpdateReturn, because the two that start
-    // the tuner also return a Command (`startTuner`).
+    // `TunerState.matchOrElse` is the partial form of `match`: handlers for
+    // the variants named, and one function for all the rest. It is used
+    // here, where `match` is used everywhere else, so that the answer to
+    // "which states does a start come from?" is written once, in
+    // `switchOn`, and not a second time in this handler.
+    //
+    // Note what is absent: nothing here opens or closes a microphone.
+    // Moving to Starting is enough, because the managed resource below
+    // requires the microphone in that state and the runtime opens it.
+    // Moving to Off is what closes it.
     ClickedPower: () =>
-      TunerState.match(model.tuner, {
-        // Not running yet. The view disables the button in this state,
-        // so no click should arrive, and one that did changes nothing.
-        Booting: () => ({ model }),
-        Off: () => startTuner(model),
-        // Already starting, so a second click changes nothing, and no
-        // second timer is set. The view also disables the button in this
-        // state.
-        Starting: () => ({ model }),
-        Listening: () => ({ model: withTuner(model, TunerState.Off()) }),
-        // Try again after a failure.
-        Failed: () => startTuner(model),
-      }),
+      TunerState.matchOrElse<UpdateReturn>(
+        model.tuner,
+        { Listening: () => ({ model: withTuner(model, TunerState.Off()) }) },
+        () => switchOn(model),
+      ),
 
     // The timer of one start has run out (WaitBeforeSlowStartHint). If that
     // start is still going, it is now a slow one, and the view says what the

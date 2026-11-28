@@ -139,7 +139,7 @@ import {
   managedResources,
   update,
 } from './main'
-import { BUSY, MicrophoneFailure, REFUSED } from './microphone'
+import { BUSY, MicrophoneFailure, NOT_FOUND, REFUSED } from './microphone'
 import { DEFAULT_PREFERENCES } from './preferences'
 import { AppRoute, PAGE_HEADING_ID } from './route'
 import {
@@ -217,8 +217,9 @@ const startingModel: Model = update(offModel, Message.ClickedPower()).model
 
 // THE START TIMER
 //
-// A press that starts the tuner returns a Command, WaitBeforeSlowStartHint:
-// a timer of 1.2 seconds. If the tuner is still starting when it reports,
+// Whatever starts the tuner (a press of On / Off, or a choice of tuning
+// while it is off) returns a Command, WaitBeforeSlowStartHint: a timer of
+// 1.2 seconds. If the tuner is still starting when it reports,
 // the page says what it is waiting for (see "waiting for the microphone"
 // below). No timer runs in a test. The Command is pending until the scene
 // says how it ended, and rule 3 in the header means that has to be said
@@ -242,6 +243,13 @@ const timerSetAside = Command.resolve(
   WaitBeforeSlowStartHint,
   Message.CompletedWaitBeforeSlowStartHint({ attempt: -1 }),
 )
+
+// The last start failed: no microphone was found. It is the failure that
+// headless Chrome produces on demand, so the scenes that begin here match
+// what was also done in a real browser.
+const failedModel: Model = modifyFields(offModel, {
+  tuner: () => TunerState.Failed({ failure: MicrophoneFailure.NotFound() }),
+})
 
 // A copy of a Model on another tuning.
 const withTuning = (model: Model, tuningId: string): Model =>
@@ -366,12 +374,56 @@ const statusRegion = role('status')
 const WAITING_LINE =
   'Waiting for the microphone. If your browser is asking for permission, allow it.'
 
+// Opening the tuning list by a click on the picker, as steps to spread into
+// a scene: the click, the Command the Listbox returns for it (`FocusItems`,
+// which moves the keyboard focus into the list), and the two Mounts of the
+// list that has just been drawn. All three must be answered before the
+// scene may click again (OPENING BY A CLICK, near the end, explains each).
+// Steps are ordinary values, so the array is made once and shared, like
+// `acknowledgeSettingsMenu` above.
+const openTuningList = [
+  click(tuningPicker),
+  Command.resolveAllExact([
+    Listbox.FocusItems,
+    Listbox.Message.CompletedFocusItems(),
+  ]),
+  Mount.resolve(
+    Listbox.AnchorListbox,
+    Listbox.Message.CompletedAnchorListbox(),
+  ),
+  Mount.resolve(
+    Listbox.PortalListboxBackdrop,
+    Listbox.Message.CompletedPortalListboxBackdrop(),
+  ),
+]
+
 // The page as the build draws it and as a browser first shows it, before
 // the script has run. The On / Off button is there and says what it is, but
 // it is disabled: a press could not do anything yet. `toBeDisabled` passes
 // for `aria-disabled="true"`, which is how Foldkit's Button marks itself.
+//
+// The tuning picker is disabled then for the same reason, and only then:
+// once the app is running it can be used whatever the tuner is doing. This
+// is also what stands behind "nothing can be chosen before the app is
+// running". A disabled Listbox is drawn without its handlers, so it sends no
+// Message, and Scene's `click` refuses a disabled element as a browser
+// would.
 describe('before the app is running', () => {
   const powerButton = role('button', { name: 'On / Off' })
+
+  test('the tuning picker is drawn disabled, and still says what is chosen', () => {
+    scene(
+      { update, view },
+      given(firstModel),
+      expect(
+        role('button', { name: 'Tuning: Guitar - Standard' }),
+      ).toBeDisabled(),
+    )
+  })
+
+  test('the tuning picker works once the app is running', () => {
+    scene({ update, view }, given(offModel), expect(tuningPicker).toBeEnabled())
+  })
 
   test('the power button is drawn disabled', () => {
     scene(
@@ -1247,20 +1299,34 @@ describe('what a screen reader is told', () => {
     )
   })
 
-  // What the tuner shows of its tuning while it is off. The picker's text
-  // and the chips' letters are dimmed and can still be read: which tuning
-  // is chosen is information. A scene sees classes, not colours, so this
-  // pins the classes whose contrast was measured in headless Chrome: 5.2
-  // to 1 for the picker's text and 3.4 to 1 for a letter (FINDINGS.md,
-  // "The chosen tuning can be read while the tuner is off"). A change to
-  // either class needs a new measurement.
-  test('off: the chosen tuning is dimmed, not hidden', () => {
+  // What the tuner shows of its tuning while it is off. The picker can be
+  // used then, so its text is at full strength. The chips' letters are
+  // dimmed and can still be read: they are what says the tuner is not
+  // listening yet. A scene sees classes, not colours, so this pins the
+  // classes whose contrast was measured in headless Chrome: 10.5 to 1 for
+  // the picker's text and 3.4 to 1 for a dimmed letter (FINDINGS.md, "The
+  // chosen tuning can be read while the tuner is off"). A change to either
+  // class needs a new measurement.
+  test('off: the picker is at full strength, and the chips are dimmed, not hidden', () => {
     scene(
       { update, view },
       given(offModel),
-      expect(tuningPicker).toHaveClass('text-blue-100/55'),
+      expect(tuningPicker).toHaveClass('text-blue-100/80'),
+      expect(tuningPicker).not.toHaveClass('text-blue-100/55'),
       expect(nth(letters, 0)).toHaveClass('opacity-70'),
       expect(nth(letters, 5)).toHaveClass('opacity-70'),
+    )
+  })
+
+  // Before the app is running the picker cannot be used, and its text is
+  // dimmed to the weakest that still reads: 5.2 to 1, measured.
+  test('before the app is running: the picker is dimmed, not hidden', () => {
+    scene(
+      { update, view },
+      given(firstModel),
+      expect(tuningPicker).toHaveClass('text-blue-100/55'),
+      expect(tuningPicker).not.toHaveClass('text-blue-100/80'),
+      expect(nth(letters, 0)).toHaveClass('opacity-70'),
     )
   })
 
@@ -1309,15 +1375,19 @@ describe('what a screen reader is told', () => {
     )
   })
 
-  // While the tuner is off the picker is disabled and still says which
-  // tuning is chosen.
-  test('the disabled picker keeps its name', () => {
+  // While the tuner is off the picker has the same name and is not
+  // reported as disabled: it can be used. (Before the app is running it is
+  // disabled and keeps its name: "before the app is running", above.)
+  test('off: the picker keeps its name and is enabled', () => {
     scene(
       { update, view },
       given(offModel),
       expect(
         role('button', { name: 'Tuning: Guitar - Standard' }),
-      ).toBeDisabled(),
+      ).toBeEnabled(),
+      expect(
+        role('button', { name: 'Tuning: Guitar - Standard' }),
+      ).not.toHaveAttr('aria-disabled'),
     )
   })
 
@@ -1802,18 +1872,75 @@ describe('footer', () => {
 
 // The two controls under the strings: the tuning picker, which is a Foldkit
 // UI Listbox, and the settings menu, a Foldkit UI Popover that holds the A4
-// field. Each has a button, and the name the button is found by here is the
-// `ariaLabel` that the view passes to the component.
+// field. Each has a button. The settings button is found by the `ariaLabel`
+// the view passes to the Popover, and the picker by its own text, which
+// starts with the word "Tuning" (`tuningPicker`, among the locators).
 describe('controls', () => {
   const settingsMenu = role('button', { name: 'Tuner settings' })
 
-  // Both controls can be used only while the tuner is listening.
-  test('the picker and the A4 menu are disabled while the tuner is off', () => {
+  // The picker can be used whenever the app is running: off, starting,
+  // listening, and after a failure, which is how a choice becomes a way to
+  // try again. Only before the app is running is it disabled.
+  test.each([
+    ['off', offModel],
+    ['starting', startingModel],
+    ['listening', listening()],
+    ['failed', failedModel],
+  ])('%s: the picker is enabled', (_name, start) => {
+    scene({ update, view }, given(start), expect(tuningPicker).toBeEnabled())
+  })
+
+  test('before the app is running: the picker is disabled', () => {
     scene(
       { update, view },
-      given(offModel),
+      given(firstModel),
       expect(tuningPicker).toBeDisabled(),
-      expect(settingsMenu).toBeDisabled(),
+    )
+  })
+
+  // The settings menu was left as it was in 0.9.0: it can be used only
+  // while the tuner is listening (docs/backlog.md has the question).
+  test.each([
+    ['before the app is running', firstModel],
+    ['off', offModel],
+    ['starting', startingModel],
+    ['failed', failedModel],
+  ])('%s: the A4 menu is disabled', (_name, start) => {
+    scene({ update, view }, given(start), expect(settingsMenu).toBeDisabled())
+  })
+
+  // How the picker looks to a pointer follows whether it can be used, as
+  // the On / Off button's look does ("the power button under a pointer",
+  // above): the pointing hand and a brighter text under the pointer while
+  // it is enabled, and the ordinary cursor with no change while it is not.
+  // The caret, the sign that the button opens something, fades with it.
+  test.each([
+    ['off', offModel],
+    ['starting', startingModel],
+    ['listening', listening()],
+    ['failed', failedModel],
+  ])(
+    '%s: the picker has the pointing hand and a hover colour',
+    (_name, start) => {
+      scene(
+        { update, view },
+        given(start),
+        expect(tuningPicker).toHaveClass('cursor-pointer'),
+        expect(tuningPicker).toHaveClass('hover:text-blue-100'),
+        expect(tuningPicker).not.toHaveClass('cursor-default'),
+        expect(within(tuningPicker, selector('svg'))).toHaveClass('opacity-70'),
+      )
+    },
+  )
+
+  test('before the app is running: the picker has the ordinary cursor and no hover colour', () => {
+    scene(
+      { update, view },
+      given(firstModel),
+      expect(tuningPicker).toHaveClass('cursor-default'),
+      expect(tuningPicker).not.toHaveClass('cursor-pointer'),
+      expect(tuningPicker).not.toHaveClass('hover:text-blue-100'),
+      expect(within(tuningPicker, selector('svg'))).toHaveClass('opacity-30'),
     )
   })
 
@@ -1978,6 +2105,181 @@ describe('controls', () => {
       expect(tuningPicker).toContainText('Bass - Standard'),
       expectAll(strings).toHaveCount(4),
       expect(nth(letters, 3)).toHaveText('G'),
+    )
+  })
+
+  // The same click-through with the tuner off, which is how a visitor is
+  // likely to meet the picker: the tuning is the first thing they want to
+  // set. Opening the list starts nothing. The choice does three things at
+  // once, and three Commands say so: the Listbox hands the focus back to
+  // its button, the app saves the choice, and the app sets the timer of a
+  // start (`WaitBeforeSlowStartHint`). That third Command is the sign that
+  // the tuner was started by the same code as the On / Off button's start.
+  //
+  // `ManagedResource.acquire` then plays the runtime: it throws unless the
+  // Model wants the microphone, so it also shows that the choice made the
+  // Model ask for it. The tuner ends up on, with a bass's four strings.
+  test('off: opening the list starts nothing, and choosing a tuning starts the tuner', () => {
+    scene(
+      { update, view },
+      given(offModel),
+      ...openTuningList,
+      // Open, and still off: the button is not pressed, and not busy.
+      expect(tuningPicker).toHaveAttr('aria-expanded', 'true'),
+      expect(powerButton).toHaveAttr('aria-pressed', 'false'),
+      expect(powerButton).toHaveAttr('aria-busy', 'false'),
+      click(role('option', { name: 'Bass - Standard' })),
+      Command.expectExact(
+        Listbox.FocusButton({ id: 'tuning' }),
+        SavePreferences({ tuningId: 'bass', a4: 440 }),
+        WaitBeforeSlowStartHint({ attempt: 1 }),
+      ),
+      Command.resolveAllExact(
+        [Listbox.FocusButton, Listbox.Message.CompletedFocusButton()],
+        [SavePreferences, Message.SucceededSavePreferences()],
+        [
+          WaitBeforeSlowStartHint,
+          Message.CompletedWaitBeforeSlowStartHint({ attempt: -1 }),
+        ],
+      ),
+      Mount.expectEnded(Listbox.AnchorListbox, Listbox.PortalListboxBackdrop),
+      // Starting, exactly as after a press of On / Off.
+      expect(role('button', { name: 'Starting…' })).toHaveAttr(
+        'aria-busy',
+        'true',
+      ),
+      expect(tuningPicker).toContainText('Bass - Standard'),
+      // The picker stays usable while the tuner starts.
+      expect(tuningPicker).toBeEnabled(),
+      ManagedResource.acquire(managedResources.microphone),
+      expect(powerButton).toHaveAttr('aria-pressed', 'true'),
+      expectAll(strings).toHaveCount(4),
+      expect(nth(letters, 0)).toHaveClass('opacity-100'),
+    )
+  })
+
+  // On a first visit the choice brings up the browser's permission prompt,
+  // as a press of On / Off does. If the person takes a while over it, the
+  // page says what it is waiting for: the start's timer reports, and the
+  // line appears, whichever control made the start.
+  test('off: a start made by choosing a tuning shows the waiting line when it is slow', () => {
+    scene(
+      { update, view },
+      given(offModel),
+      ...openTuningList,
+      click(role('option', { name: 'Bass - Standard' })),
+      Command.resolveAllExact(
+        [Listbox.FocusButton, Listbox.Message.CompletedFocusButton()],
+        [SavePreferences, Message.SucceededSavePreferences()],
+        [
+          WaitBeforeSlowStartHint,
+          Message.CompletedWaitBeforeSlowStartHint({ attempt: 1 }),
+        ],
+      ),
+      Mount.expectEnded(Listbox.AnchorListbox, Listbox.PortalListboxBackdrop),
+      expect(statusRegion).toHaveText(WAITING_LINE),
+      ManagedResource.acquire(managedResources.microphone),
+      expect(statusRegion).toBeEmpty(),
+    )
+  })
+
+  // After a failure, choosing a tuning is a way to try again, like the
+  // On / Off button. The alert goes, the tuner starts, and this time the
+  // microphone fails the same way: the alert is back. Choosing the tuning
+  // that is already chosen is enough.
+  test('failed: choosing a tuning tries again', () => {
+    scene(
+      { update, view },
+      given(failedModel),
+      expect(role('alert')).toHaveText(NOT_FOUND),
+      ...openTuningList,
+      click(role('option', { name: 'Guitar - Standard' })),
+      Command.resolveAllExact(
+        [Listbox.FocusButton, Listbox.Message.CompletedFocusButton()],
+        [SavePreferences, Message.SucceededSavePreferences()],
+        [
+          WaitBeforeSlowStartHint,
+          Message.CompletedWaitBeforeSlowStartHint({ attempt: -1 }),
+        ],
+      ),
+      Mount.expectEnded(Listbox.AnchorListbox, Listbox.PortalListboxBackdrop),
+      expect(role('alert')).toBeAbsent(),
+      expect(role('button', { name: 'Starting…' })).toExist(),
+      ManagedResource.failAcquire(
+        managedResources.microphone,
+        Object.assign(new Error('Requested device not found'), {
+          name: 'NotFoundError',
+        }),
+      ),
+      expect(role('alert')).toHaveText(NOT_FOUND),
+      expect(powerButton).toHaveAttr('aria-pressed', 'false'),
+    )
+  })
+
+  // The keyboard, as far as a scene can follow it. `keydown(locator, key)`
+  // calls the key handler of that one element. Enter on the picker opens
+  // the list, the down arrow moves through it, and Escape closes it, and
+  // after each the tuner is as it was: off. None of them is a choice.
+  //
+  // Enter on a highlighted option is where a scene stops. The Listbox
+  // answers it with a Command, `ClickItem`, that clicks the option's real
+  // element, and that click is what selects. A scene runs no Command, so
+  // it can only show that the Command was returned. The whole of it, from
+  // Tab to a listening tuner, was done in headless Chrome.
+  test('off: opening with Enter, moving with the arrows and closing with Escape leave the tuner off', () => {
+    const tuningList = role('listbox', { name: 'Tuning' })
+    const stillOff = [
+      expect(powerButton).toHaveAttr('aria-pressed', 'false'),
+      expect(powerButton).toHaveAttr('aria-busy', 'false'),
+      expect(powerButton).toBeEnabled(),
+    ]
+
+    scene(
+      { update, view },
+      given(offModel),
+      keydown(tuningPicker, 'Enter'),
+      Command.resolveAllExact([
+        Listbox.FocusItems,
+        Listbox.Message.CompletedFocusItems(),
+      ]),
+      Mount.resolve(
+        Listbox.AnchorListbox,
+        Listbox.Message.CompletedAnchorListbox(),
+      ),
+      Mount.resolve(
+        Listbox.PortalListboxBackdrop,
+        Listbox.Message.CompletedPortalListboxBackdrop(),
+      ),
+      expect(tuningList).toExist(),
+      ...stillOff,
+      keydown(tuningList, 'ArrowDown'),
+      Command.resolveAllExact([
+        Listbox.ScrollIntoView,
+        Listbox.Message.CompletedScrollIntoView(),
+      ]),
+      keydown(tuningList, 'ArrowDown'),
+      Command.resolveAllExact([
+        Listbox.ScrollIntoView,
+        Listbox.Message.CompletedScrollIntoView(),
+      ]),
+      ...stillOff,
+      // Enter on the highlighted option: a click is asked for, and that is
+      // all that has happened so far.
+      keydown(tuningList, 'Enter'),
+      Command.resolveAllExact([
+        Listbox.ClickItem,
+        Listbox.Message.CompletedClickItem(),
+      ]),
+      ...stillOff,
+      keydown(tuningList, 'Escape'),
+      Command.resolveAllExact([
+        Listbox.FocusButton,
+        Listbox.Message.CompletedFocusButton(),
+      ]),
+      Mount.expectEnded(Listbox.AnchorListbox, Listbox.PortalListboxBackdrop),
+      expect(role('listbox')).toBeAbsent(),
+      ...stillOff,
+      expect(tuningPicker).toContainText('Guitar - Standard'),
     )
   })
 

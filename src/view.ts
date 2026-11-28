@@ -291,8 +291,8 @@ type Heard = Readonly<{
 // A name that starts with `maybe` holds an `Option`: that is the project's
 // convention (FOLDKIT.md, "Code Style"). `maybeHeard` is None when no note is
 // sounding, and `maybeFailure` is None unless the microphone failed.
-//   isStarting      the button was pressed and the microphone is not open
-//                   yet.
+//   isStarting      the tuner was started (by the On / Off button or by a
+//                   choice of tuning) and the microphone is not open yet.
 //   isStartingSlow  the same, and it has been so for more than 1.2 seconds
 //                   (`isSlow` in the Model's `Starting` state). Never true
 //                   unless `isStarting` is.
@@ -339,7 +339,8 @@ const quietDisplay: Display = {
 // render with no extra code), `shownCents`, `intonation` and `isInTune`.
 const toDisplay = (model: Model): Display =>
   TunerState.match(model.tuner, {
-    // Drawn like Off, with one difference: the power button is disabled.
+    // Drawn like Off, with one difference: the power button and the
+    // tuning picker are disabled.
     Booting: () => ({ ...quietDisplay, isBooting: true }),
     Off: () => quietDisplay,
     // `attempt`, the other field of this state, is `update`'s business: the
@@ -1142,6 +1143,27 @@ const controlsView = (
     ],
   )
 
+// The classes of the picker's button that depend on whether it can be used.
+//   - While the app is running, in every state of the tuner: full-strength
+//     text, the pointing hand, and brighter text under the pointer. That
+//     includes off. The picker works then, so it must look as if it does:
+//     a dimmed control says "not now". What says the tuner is off is the
+//     rest of the pedal: the dark light, the empty screen, the dimmed
+//     string chips and the unpressed On / Off button.
+//   - Before the app is running: dimmed, with the ordinary cursor and no
+//     change under the pointer. A Listbox, like a Button, leaves the native
+//     `disabled` attribute off, so the browser would go on showing a hand
+//     and a hover colour if the classes said so (see `powerButtonLook`).
+// The dimmed text can still be read. Which tuning is chosen is information,
+// not decoration: it says what the tuner will listen for.
+// `text-blue-100/55` measures 5.2 to 1 against the button, above the 4.5
+// that text needs, and `text-blue-100/80` measures 10.5. The hover colour
+// is the same text at full opacity, so it can only measure higher.
+const tuningPickerLook = (display: Display): string =>
+  display.isBooting
+    ? 'cursor-default text-blue-100/55'
+    : 'cursor-pointer text-blue-100/80 hover:text-blue-100'
+
 // The tuning picker: a `@foldkit/ui` Listbox, embedded as a Submodel.
 //
 // A Submodel is a component with its own Model, Messages and `update`. It is
@@ -1191,8 +1213,8 @@ const controlsView = (
 // `model.tuningId`, not in the Listbox. We pass it in as
 // `maybeSelectedValue`. When the person picks an item, the Listbox's update
 // reports a `Selected` OutMessage (a fact a child hands up to its parent), and
-// our `update` stores the new id and saves it: `foldTuningListboxOutMessage`
-// in main.ts.
+// our `update` stores the new id, saves it, and switches the tuner on if it
+// is not on already: `foldTuningListboxOutMessage` in main.ts.
 const tuningPickerView = (
   model: Model,
   tuning: Tuning,
@@ -1227,12 +1249,20 @@ const tuningPickerView = (
       // The current selection, from our Model. It is an Option because a
       // Listbox may have nothing selected. Ours always has a tuning.
       maybeSelectedValue: Option.some(model.tuningId),
-      // The controls work only while the tuner is listening, as in the
-      // original. A disabled Listbox marks its button `aria-disabled="true"`
-      // and `data-disabled` and leaves the handlers off, so it cannot open.
-      // It can still take focus and be read, name and all: the native
-      // `disabled` attribute is not used.
-      isDisabled: !display.isListening,
+      // The picker works whenever the app is running: while the tuner is
+      // off, starting, listening, or stopped by a failure. It does not
+      // need the microphone, and choosing a tuning is a natural first
+      // move, which also switches the tuner on (`switchOn` in main.ts). In
+      // the original tuner it worked only while listening.
+      //
+      // It is disabled in one state, `Booting`: the page as the build drew
+      // it, before the script has run, when a choice could not be heard
+      // (see `powerButtonView`, which is disabled then for the same
+      // reason). A disabled Listbox marks its button `aria-disabled="true"`
+      // and `data-disabled` and leaves the handlers off, so it cannot open
+      // and sends no Message. It can still take focus and be read, name
+      // and all: the native `disabled` attribute is not used.
+      isDisabled: display.isBooting,
       // Called once for each option. The Listbox renders the option's element
       // (with its role, id, `aria-selected` and click handler). We return
       // the classes for that element and the Html to put inside it. The
@@ -1267,7 +1297,7 @@ const tuningPickerView = (
           // The caret is the sign that the button opens something, so it
           // is the part that fades while the button cannot be opened.
           Icon.caretDown(
-            `h-3 w-3 shrink-0 ${display.isListening ? 'opacity-70' : 'opacity-30'}`,
+            `h-3 w-3 shrink-0 ${display.isBooting ? 'opacity-30' : 'opacity-70'}`,
           ),
         ],
       ),
@@ -1286,15 +1316,12 @@ const tuningPickerView = (
       // These carry no handlers, so here it is only the wrapper the type
       // asks for. Foldkit's own Listbox demos pass classes the same way.
       //
-      // The text is dimmer while the tuner is off, and can still be read.
-      // Which tuning is chosen is information, not decoration: it says
-      // what the tuner will listen for. `text-blue-100/55` measures 5.2 to
-      // 1 against the button, above the 4.5 that text needs, and the live
-      // state is 10.5. Until 0.8.0 the text was at 5%, as in the original
-      // tuner, which is invisible.
+      // The last part of the class list is `tuningPickerLook`: the text's
+      // strength, the cursor and the hover colour, which follow whether
+      // the picker can be used.
       buttonAttributes: childAttributes([
         h.Class(
-          `flex w-full items-center gap-2 rounded-md bg-oxford-dark px-4 py-2 text-left ${display.isListening ? 'cursor-pointer text-blue-100/80' : 'text-blue-100/55'}`,
+          `flex w-full items-center gap-2 rounded-md bg-oxford-dark px-4 py-2 text-left ${tuningPickerLook(display)}`,
         ),
       ]),
       // The panel's classes. Three of them need explaining.
@@ -1438,6 +1465,12 @@ const settingsMenuView = (
       // Below the button, with the right edges in line. The fields mean the
       // same as for the Listbox. Popover requires `anchor`.
       anchor: { placement: 'bottom-end', gap: 4, padding: 8 },
+      // The menu works only while the tuner is listening, as in the
+      // original. In every other state its button is disabled and the
+      // three dots are drawn at a tenth of their strength. The tuning
+      // picker beside it has worked while the tuner is off since 0.9.0.
+      // Whether this menu should too is an open question
+      // (docs/backlog.md).
       isDisabled: !display.isListening,
       // Receives the bundles and returns the markup. The outer div is a
       // positioned wrapper round the button, as in Foldkit's own Popover
