@@ -1615,6 +1615,225 @@ describe('A4', () => {
   })
 })
 
+// The settings menu works whenever the app is running (0.10.0), and using
+// it never starts the tuner. That second half is where it parts from the
+// tuning picker beside it, on purpose: a choice of tuning says "I want to
+// tune now" and switches the tuner on (the group after next), while the
+// reference pitch is a preference, typed a digit at a time, with no one
+// moment that is "the choice".
+//
+// Nothing in `update` had to change for this. `applyA4Input` and the
+// Popover's fold never read the tuner's state: the menu was held back by
+// the view alone, which disabled its button unless the tuner was
+// listening. So these stories are what stands behind the promise. In every
+// state of the tuner they send the Messages the menu sends and compare the
+// whole Model with the one before, so that the tuner's state, the count of
+// starts and everything else the Message has no business with must be
+// untouched, and they name every Command, so that a start's timer
+// (`WaitBeforeSlowStartHint`) cannot slip in.
+//
+// `describe.each` runs the whole group once for each row. `Booting` is in
+// the list although the view rules it out there (the button is drawn
+// disabled before the app is running): `update` gives the same answer all
+// the same.
+describe.each([
+  ['booting', firstModel],
+  ['off', offModel],
+  ['starting', startingModel],
+  ['starting slowly', slowStartingModel],
+  ['listening', listening({ needleCents: 12 })],
+  ['failed', failedModel],
+])('the settings menu while the tuner is %s', (_name, start) => {
+  // A Message from the Popover, wrapped as the app receives it.
+  const popover = (inner: Popover.Message) =>
+    Message.GotA4PopoverMessage({ message: inner })
+
+  // The same Model with the menu open and "39" half typed in the field.
+  // `Popover.open` is the component's own way to open, as in the stories
+  // above.
+  const withOpenMenu = modifyFields(start, {
+    a4Popover: () => Popover.open(start.a4Popover).model,
+    a4Input: () => '39',
+  })
+
+  // `toEqual` on whole Models: the next one must be the one before with
+  // `a4` and `a4Input` changed and nothing else. The save is the only
+  // Command, and it carries the tuning along unchanged.
+  test('a valid A4 applies and saves, and nothing else changes', () => {
+    story(
+      update,
+      given(start),
+      message(Message.UpdatedA4Input({ value: '442' })),
+      model(next => {
+        expect(next).toEqual(
+          modifyFields(start, { a4: () => 442, a4Input: () => '442' }),
+        )
+        expect(next.tuner).toEqual(start.tuner)
+        expect(next.startCount).toBe(start.startCount)
+      }),
+      Command.expectExact(SavePreferences({ tuningId: 'standard', a4: 442 })),
+      Command.resolve(SavePreferences, Message.SucceededSavePreferences()),
+    )
+  })
+
+  test.each(['', 'abc', '39', '481'])(
+    'junk in the A4 field ("%s") is kept as typed, and nothing else changes',
+    value => {
+      story(
+        update,
+        given(start),
+        message(Message.UpdatedA4Input({ value })),
+        Command.expectNone(),
+        model(next => {
+          expect(next).toEqual(modifyFields(start, { a4Input: () => value }))
+        }),
+      )
+    },
+  )
+
+  // The three Messages the Popover's view sends to open the menu
+  // (`repos/foldkit/packages/ui/src/popover/index.ts`): `RequestedOpen` for
+  // Enter, Space or the down arrow on the button, `PressedPointerOnButton`
+  // for a press of the mouse, and `ClickedButton` for a click that no
+  // mouse press came before, which is what a touch or a screen reader's
+  // "activate" produces. Each opens the menu and returns no Command (this
+  // Popover is not modal). The Model is compared with the one before with
+  // only the Popover's own Model let through.
+  test.each([
+    ['the keyboard', Popover.Message.RequestedOpen()],
+    [
+      'a mouse press',
+      Popover.Message.PressedPointerOnButton({
+        pointerType: 'mouse',
+        button: 0,
+      }),
+    ],
+    ['a click', Popover.Message.ClickedButton()],
+  ])('opening the menu with %s changes only the menu', (_how, opening) => {
+    story(
+      update,
+      given(start),
+      message(popover(opening)),
+      model(next => {
+        expect(next.a4Popover.isOpen).toBe(true)
+        expect(next).toEqual(
+          modifyFields(start, { a4Popover: () => next.a4Popover }),
+        )
+        expect(next.tuner).toEqual(start.tuner)
+        expect(next.startCount).toBe(start.startCount)
+      }),
+      Command.expectNone(),
+    )
+  })
+
+  // Closing with Escape, the button or a click outside all arrive as
+  // `RequestedClose`. The menu closes, its `Closed` OutMessage puts the
+  // applied A4 back in the field, and the one Command is the Popover's
+  // own, which hands focus back to the button.
+  test('closing the menu puts the A4 text back and changes nothing else', () => {
+    story(
+      update,
+      given(withOpenMenu),
+      message(popover(Popover.Message.RequestedClose())),
+      model(next => {
+        expect(next.a4Popover.isOpen).toBe(false)
+        expect(next).toEqual(
+          modifyFields(withOpenMenu, {
+            a4Popover: () => next.a4Popover,
+            a4Input: () => '440',
+          }),
+        )
+        expect(next.tuner).toEqual(start.tuner)
+      }),
+      Command.expectExact(Popover.FocusButton({ id: 'a4' })),
+      Command.resolve(
+        Popover.FocusButton,
+        Popover.Message.CompletedFocusButton(),
+      ),
+    )
+  })
+
+  // Focus leaving the panel (`BlurredPanel`) closes the menu too, with no
+  // Command: focus has already gone where the person sent it.
+  test('focus leaving the menu closes it and changes nothing else', () => {
+    story(
+      update,
+      given(withOpenMenu),
+      message(popover(Popover.Message.BlurredPanel())),
+      model(next => {
+        expect(next.a4Popover.isOpen).toBe(false)
+        expect(next).toEqual(
+          modifyFields(withOpenMenu, {
+            a4Popover: () => next.a4Popover,
+            a4Input: () => '440',
+          }),
+        )
+      }),
+      Command.expectNone(),
+    )
+  })
+
+  // Tab in the menu is the app's own Message, answered with the Popover's
+  // `close` (see "Tab in the settings menu", near the end).
+  test('Tab in the menu closes it and changes nothing else', () => {
+    story(
+      update,
+      given(withOpenMenu),
+      message(Message.PressedTabInSettingsMenu()),
+      model(next => {
+        expect(next.a4Popover.isOpen).toBe(false)
+        expect(next).toEqual(
+          modifyFields(withOpenMenu, {
+            a4Popover: () => next.a4Popover,
+            a4Input: () => '440',
+          }),
+        )
+      }),
+      Command.expectExact(Popover.FocusButton({ id: 'a4' })),
+      Command.resolve(
+        Popover.FocusButton,
+        Popover.Message.CompletedFocusButton(),
+      ),
+    )
+  })
+
+  // The whole visit to the menu, as one story: open it, type 442 a digit
+  // at a time, close it. One save, for the one value in range, and at the
+  // end the Model is the one it started from with a new A4.
+  test('open, type 442, close: A4 is 442, saved once, and the tuner is as it was', () => {
+    story(
+      update,
+      given(start),
+      message(popover(Popover.Message.RequestedOpen())),
+      Command.expectNone(),
+      message(Message.UpdatedA4Input({ value: '4' })),
+      Command.expectNone(),
+      message(Message.UpdatedA4Input({ value: '44' })),
+      Command.expectNone(),
+      message(Message.UpdatedA4Input({ value: '442' })),
+      Command.expectExact(SavePreferences({ tuningId: 'standard', a4: 442 })),
+      Command.resolve(SavePreferences, Message.SucceededSavePreferences()),
+      message(popover(Popover.Message.RequestedClose())),
+      Command.resolveAllExact([
+        Popover.FocusButton,
+        Popover.Message.CompletedFocusButton(),
+      ]),
+      model(next => {
+        expect(next.a4Popover.isOpen).toBe(false)
+        expect(next).toEqual(
+          modifyFields(start, {
+            a4: () => 442,
+            a4Input: () => '442',
+            a4Popover: () => next.a4Popover,
+          }),
+        )
+        expect(next.tuner).toEqual(start.tuner)
+        expect(next.startCount).toBe(start.startCount)
+      }),
+    )
+  })
+})
+
 // The tuning picker is a Foldkit UI Listbox, wired in the same way as the
 // Popover above. Choosing an item arrives as the Listbox's `SelectedItem`
 // Message, wrapped in `GotTuningListboxMessage`. The Listbox answers with a
@@ -2241,10 +2460,18 @@ describe('a missing, busy or lost microphone', () => {
 // on the way out, through the Popover's own `close`, so that it ends the
 // way it does when the person closes it, and the half-typed A4 is dropped.
 // Before this, the menu came back open on a tuner that was switched off.
+//
+// The menu can be open in any state of a running tuner (0.10.0), so the
+// story runs from listening, off and failed. The tuner ends `Off` in each:
+// that is the page change's doing (see 'routing'), not the menu's.
 describe('leaving with the settings menu open', () => {
-  test('the menu is closed and the A4 text is put back', () => {
+  test.each([
+    ['listening', listening()],
+    ['off', offModel],
+    ['failed', failedModel],
+  ])('%s: the menu is closed and the A4 text is put back', (_name, start) => {
     const opened = Popover.open(offModel.a4Popover)
-    const withOpenMenu = modifyFields(listening(), {
+    const withOpenMenu = modifyFields(start, {
       a4Popover: () => opened.model,
       a4Input: () => '39',
     })

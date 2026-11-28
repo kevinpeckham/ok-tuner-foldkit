@@ -1074,6 +1074,12 @@ const foldTuningListbox = Update.foldChild({
 // a handler that returns the Model as it is. Closing puts the applied A4
 // back in the field, which discards anything typed that was not valid (the
 // tuner design, "Controls").
+//
+// Compare `foldTuningListboxOutMessage` above, whose `Selected` ends in
+// `switchOn`. Neither handler here does: the settings menu works in every
+// state of a running tuner (0.10.0) and never starts it. A choice of tuning
+// says "I want to tune now". The reference pitch is a preference, and
+// opening the menu to look at it, or closing it, says nothing of the kind.
 const foldA4PopoverOutMessage = Popover.OutMessage.match<
   Update.Step<Model, Message>
 >({
@@ -1128,6 +1134,14 @@ type UpdateReturn = Update.Return<Model, Message, MicrophoneService>
 //      so nothing is saved when nothing changed.
 //   3. `Option.match` handles the two cases: nothing to apply, or a new A4
 //      to store and to save.
+// Nothing here reads `model.tuner`, and nothing is returned but the save. A
+// valid A4 is applied and saved the same way whether the tuner is off,
+// starting, listening or stopped by a failure, and it never starts the
+// tuner: there is no `switchOn` here, on purpose. A4 is typed a digit at a
+// time and every value in range applies as it is typed, so no one Message
+// is "the choice", and a start can bring up the browser's microphone
+// prompt, which would open over a half-typed number. The stories under
+// "the settings menu while the tuner is ..." hold this in every state.
 const applyA4Input = (model: Model, value: string): UpdateReturn => {
   const typed = modifyFields(model, { a4Input: () => value })
   const maybeNextA4 = Option.filter(parseA4(value), a4 => a4 !== model.a4)

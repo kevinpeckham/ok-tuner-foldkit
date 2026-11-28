@@ -152,6 +152,24 @@ describe('the tuner page, as the build writes it', () => {
     expect(picker?.[0]).toContain('data-disabled')
   })
 
+  // The settings button, the three dots beside the picker, is written
+  // disabled too, by the same rule in the view (`areControlsDisabled` in
+  // src/view.ts). Since 0.10.0 this is the one time it is: once the app is
+  // running the menu opens whether the tuner is on or off. A click on it in
+  // a page that is still a drawing could open nothing. The Popover builds
+  // the button's id from the id it was given in `init` (`a4`). Its name is
+  // in the file as well, so a screen reader that arrives early is told what
+  // the button is and that it cannot be used yet.
+  test('has the settings button disabled, with its name', async () => {
+    const html = await documentAt('/')
+    const settings = /<button[^>]*id="a4-button"[^>]*>/.exec(html)
+
+    expect(settings?.[0]).toContain('aria-disabled="true"')
+    expect(settings?.[0]).toContain('data-disabled')
+    expect(settings?.[0]).toContain('aria-label="Tuner settings"')
+    expect(settings?.[0]).toContain('aria-expanded="false"')
+  })
+
   // The place where the tuner says it is waiting for the microphone is in
   // the file, empty: a screen reader announces a change to a live region
   // that was there when the page loaded. The line itself belongs to a
