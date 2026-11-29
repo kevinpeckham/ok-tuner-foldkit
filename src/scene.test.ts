@@ -1772,6 +1772,20 @@ describe('privacy page', () => {
         'https://vercel.com/docs/analytics/privacy-policy',
       ),
       expect(text(/no cookies/i)).toExist(),
+      // Since 0.12.0 the site also times its pages (src/analytics.ts), and
+      // the page says so under a heading of its own, with a link to what
+      // Vercel says it stores.
+      expect(role('heading', { name: 'Page speed', level: 2 })).toExist(),
+      expect(role('link', { name: 'Vercel Speed Insights' })).toHaveAttr(
+        'href',
+        'https://vercel.com/docs/speed-insights/privacy-policy',
+      ),
+      expect(text(/how quickly its pages load and respond/)).toExist(),
+      // Three services are named on the page, run by two companies. The
+      // closing promise counts the companies and names them.
+      expect(
+        text(/nothing is shared beyond the two companies named above/),
+      ).toExist(),
       expect(role('link', { name: 'Back to the tuner' })).toHaveAttr(
         'href',
         '/',

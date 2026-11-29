@@ -96,7 +96,7 @@ const GROUPS: ReadonlyArray<Group> = [
       {
         name: 'Vercel',
         url: 'https://vercel.com',
-        what: 'Builds and hosts the site, and counts visits without cookies. The pages are built ahead of time, so there is no server.',
+        what: 'Builds and hosts the site, and counts visits and measures page speed without cookies. The pages are built ahead of time, so there is no server.',
       },
       {
         name: 'Sentry',

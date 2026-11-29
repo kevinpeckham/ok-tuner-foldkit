@@ -6,11 +6,18 @@
 // that lays it out.
 //
 // NOTE: this page makes promises, so it has to stay true. It describes
-// three things the code does: the microphone (src/microphone.ts), error
-// reports (src/sentry.ts) and visitor counts (src/analytics.ts). A change
-// to any of them that alters what leaves the browser must change this page
-// in the same commit (AGENTS.md, "Privacy"). What it says of Vercel's
-// counting comes from Vercel's documentation, linked below.
+// four things the code does: the microphone (src/microphone.ts), error
+// reports (src/sentry.ts), and visitor counts and page-speed measurements
+// (both src/analytics.ts). A change to any of them that alters what leaves
+// the browser must change this page in the same commit (AGENTS.md,
+// "Privacy"). What it says of Vercel's counting and measuring comes from
+// Vercel's documentation, linked below from each section, with two things
+// read from the Speed Insights script itself because the documentation
+// leaves them out: that each measurement says how the page was opened, and
+// that no cookie is set (FINDINGS.md, "What the Speed Insights script
+// does, read from the script"). The same reading showed that one request
+// can hold the measurements of several pages, so the sentence about
+// following a visit is given as Vercel's account, not as ours.
 import { Array } from 'effect'
 import { type Html, type HtmlBuilder } from 'foldkit/html'
 
@@ -77,10 +84,26 @@ const SECTIONS: ReadonlyArray<Section> = [
     ],
   },
   {
+    title: 'Page speed',
+    paragraphs: [
+      [
+        'The site measures how quickly its pages load and respond with ',
+        {
+          label: 'Vercel Speed Insights',
+          url: 'https://vercel.com/docs/speed-insights/privacy-policy',
+        },
+        ', which is run by the company that hosts the site and served from this site’s own address. Each measurement records the page’s address, how the page was opened, the timing itself and the part of the page it came from, the speed of your connection, the time, the country, and the kind of device, operating system and browser.',
+      ],
+      [
+        'It sets no cookies. By Vercel’s account a measurement is not tied to you or to an IP address, and nothing is kept that would let a visit be followed from page to page.',
+      ],
+    ],
+  },
+  {
     title: 'What there is not',
     paragraphs: [
       [
-        'No adverts and no advertising trackers. No accounts, and nothing asked of you, whatever your age. Nothing is sold, and nothing is shared beyond the two services above.',
+        'No adverts and no advertising trackers. No accounts, and nothing asked of you, whatever your age. Nothing is sold, and nothing is shared beyond the two companies named above, Sentry and Vercel.',
       ],
     ],
   },

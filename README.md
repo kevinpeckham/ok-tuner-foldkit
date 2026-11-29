@@ -16,7 +16,7 @@ It is a port of the tuner in Stem Shovel, written to learn Foldkit. Live at <htt
 - `src/sentry.ts`: everything that touches the Sentry SDK. `src/instrument.ts` starts it before the rest of the app loads.
 - `src/view.ts`: what every page shares, and the tuner's face. `src/page/` holds the other pages, `src/header.ts` the brand at the top and `src/footer.ts` the footer. `src/layout.ts` holds the classes of the frame they are all drawn in.
 - `src/crash.ts`: the screen shown when the app has crashed, in place of Foldkit's own. It says the tuner has stopped and offers a link that loads the page again. It also builds the hook that reports the crash and then closes the microphone, which a crashed runtime leaves open.
-- `src/analytics.ts`: counting page views on the live site. Everything that touches `@vercel/analytics`.
+- `src/analytics.ts`: counting page views and measuring page speed on the live site. Everything that touches `@vercel/analytics` and `@vercel/speed-insights`.
 - `src/site.ts`: the version and the addresses the footer and the Built With page link to.
 
 The design and the implementation plan are in `docs/superpowers/`. Gotchas, and the reasons behind the less obvious choices, are in [`FINDINGS.md`](./FINDINGS.md). Planned work is in [`docs/backlog.md`](./docs/backlog.md).
@@ -67,11 +67,15 @@ Tests, lint and typecheck need neither.
 
 ## Privacy
 
-Two things leave the browser, and the site's Privacy page (`src/page/privacy.ts`, at `/privacy`) tells visitors about both: error reports, and page-view counts. The microphone's sound never does.
+Three things leave the browser, and the site's Privacy page (`src/page/privacy.ts`, at `/privacy`) tells visitors about each: error reports, page-view counts, and page-speed measurements. The microphone's sound never does.
 
 ## Visitor counts
 
 The live site counts page views with [Vercel Web Analytics](https://vercel.com/docs/analytics) (`src/analytics.ts`). The script is served from the site's own address, sets no cookie, and is loaded on the production hostnames only: not on previews, the dev server or `localhost`. Web Analytics also has to be switched on for the project in Vercel.
+
+## Page speed
+
+The live site measures how fast its pages load and respond with [Vercel Speed Insights](https://vercel.com/docs/speed-insights) (`src/analytics.ts`), on the same hostnames as the visit counts and by the same rule. Its script is served from the site's own address too and sets no cookie. The app tells it which page each address is, so that a page's measurements are listed under that page. Speed Insights has to be switched on for the project in Vercel as well, which Kevin did on 2026-11-29.
 
 ## Error reporting
 
