@@ -8,6 +8,18 @@ Sections: [Why it is built this way](#why-it-is-built-this-way) · [Foldkit and 
 
 ## Why it is built this way
 
+### Page speed is measured, on the live site only (2026-11-29, analytics)
+
+- **Why.** Kevin asked for Vercel Speed Insights, to see how fast the site is for the people using it, and switched it on for the project in Vercel himself. The site already counted visits, and this follows that closely: one more script from the site's own address, on the same hostnames, started from `src/entry.ts`.
+- **What is sent,** by Vercel's documentation: with each measurement the page's address and route, the timing and the page element it came from, the speed of the connection, the country, and the kind of device, operating system and browser. Vercel says it is not tied to a visitor or an IP address.
+- **One rule says where.** `countsVisitsFrom` became `measuresFrom`, and both start functions ask it. Two copies of a hostname rule would drift, and the Privacy page describes one site.
+- **The script's address is given by hand.** The package has no `mode` option. It reads `process.env.NODE_ENV`, and for `development` or `test` it loads a debugging script from `va.vercel-scripts.com`. `scriptSrc: '/_vercel/speed-insights/script.js'` wins over that guess in every build. A production build by Vite folds the guess to "production" anyway, so this is a second lock, not the only one.
+- **The app tells the script each page's route.** The script files a measurement under its address by itself, but the route, the page as the app names it, is only ever what the app writes on the script's tag. Vercel's dashboard lists measurements by route and by path, and its documentation does not say what the route list shows when no route was given. So the route is given at the start and written again on every change of address: the page's own path, and `/[...not-found]` for every address that is no page.
+- **Why that is not a Command.** A change of address is heard from the browser's Navigation API (`currententrychange`), in plain code. The Foldkit way would be a Command returned on `ChangedUrl`, and it was decided against for the reason the visit counts are not a Command: measuring is not part of what the app does and nothing in the Model depends on it. It would also have needed a Message for the result and the script's handle kept outside the Model.
+- **Tried and wrong: giving the route once.** With the route set at the start and never again, a browser check showed every page reached by a link filed under the page the visit began on.
+- **What it costs.** The app's script grew by 3.1 kB (0.7 kB as gzip). Vercel's script is a separate 20 kB file (7.3 kB when compressed with gzip here), fetched on the live site only. Vercel's pricing page gives the free tier 10,000 measurements over thirty days, shared by every project of the team, and says collection pauses for at least fourteen days once that is passed, with no charge. Vercel's documentation expects three to five from a visit, and each change of page that is measured adds more. No sample rate is set, by decision.
+- **Where.** `src/analytics.ts`; `src/page/privacy.ts`; `AGENTS.md`, "Privacy"; `docs/superpowers/specs/2026-11-26-speed-insights-design.md`.
+
 ### A chosen tuning changes only the tuning (2026-11-28, tuner)
 
 - **What was tried.** 0.9.0 made the tuning picker work while the tuner is off, and made a choice of tuning switch the tuner on: from `Off` and from `Failed`, by the same code as the On / Off button ("Choosing a tuning switches the tuner on, by the same code as the button", below). 0.10.0 made the settings menu work while off as well, without starting anything.
@@ -563,6 +575,17 @@ Version 0.8.0 made the tuner usable without sight, and nobody listened to it: no
 
 ## Testing
 
+### The live hostname can be pointed at a local server (2026-11-29, tests)
+
+- **The problem.** The measuring code runs on the production hostnames only, so nothing on `localhost` exercises it, and the live site is not a place to try things.
+- **What works.** Chrome started with `--host-resolver-rules=MAP * 127.0.0.1, EXCLUDE localhost` resolves every name to this machine. Opened at `http://www.oktuner.com:5297/`, the app sees the hostname `www.oktuner.com` (a port is not part of a hostname) and starts its measuring. A small server on that port serves the build with the headers of `vercel.json`, a saved copy of Vercel's script at `/_vercel/speed-insights/script.js`, and an endpoint at `/_vercel/speed-insights/vitals` that prints what is posted. The browser script also aborts any request to another host, so a mistake cannot reach Sentry or Vercel.
+- **What it showed.** The real script ran under the site's Content Security Policy with no violation, set no cookie, and posted each measurement with the route of its own address: after a load, after links between pages, after the back button, and at an address that is no page.
+- **The same script was run against the old build and a broken one first.** Against the 0.11.0 build 16 checks failed. Against a build that gave the route once and never updated it, the checks on the route failed and the others passed.
+- **A headless page is never hidden.** The script holds most measurements until the page is hidden. The check sets `document.visibilityState` to `hidden` and dispatches `visibilitychange` itself.
+- **One false alarm.** Over plain HTTP at a name that is not `localhost`, Chrome logs that it ignores the `Cross-Origin-Opener-Policy` header. That is the stand-in's doing and the check leaves it out.
+- **It needs an ordinary-looking browser,** as the analytics check does: the script sends nothing when `navigator.webdriver` is set or the user agent says "Headless".
+- **Where.** The session's smoke folder: `speed-insights.ts <base> [live | mapped | none] [soft]` and `speed-insights-server.ts`. Not in the repository.
+
 ### A changed browser check is run against the old behaviour before it is trusted (2026-11-28, tests)
 
 - **The trouble.** The browser script for the picker was written to pass when a choice started the tuner. Brought up to date for 0.11.0, it passed against the new build the first time it ran, like a test written after the code.
@@ -977,6 +1000,32 @@ Version 0.8.0 made the tuner usable without sight, and nobody listened to it: no
 - **What happens.** `.oxlintrc.json`, `.oxlintrc.effect.json` and `tsconfig.json` have `//` comments. oxlint 1.85.0, `tsc` 7 and oxfmt all accept them, and the lint rules were probed afterwards and still fire. A tool that reads these files as strict JSON would not; an editor without the oxc extension may underline them.
 
 ## Vercel and domains
+
+### What the Speed Insights script does, read from the script (2026-11-29, Vercel)
+
+- **What was read.** The file the live site serves at `/_vercel/speed-insights/script.js` on 2026-11-29, which calls itself version 0.1.3, and `@vercel/speed-insights` 2.1.0.
+- **When it sends.** As soon as it has both the time to first byte and the first paint of a page load, in one request. Everything later (the largest paint, layout shift, the response to a press, and all measurements of a change of page) is held until the page is hidden or left, or until thirty seconds after the first of them was taken, whichever comes first. So a visit usually sends two requests or more.
+- **How.** A `POST` to `/_vercel/speed-insights/vitals` on the site's own address, by `fetch` with `keepalive`, or `sendBeacon` where that is missing. The Content Security Policy needed nothing new.
+- **What a request holds.** `speed` (the browser's own rating of the connection, such as "4g"), `scriptVersion`, `sdkName`, `sdkVersion`, and `metrics`: for each, an id, the type, the value, the address, the route, how the page was opened (`navigate`, `reload`, `back-forward`, `soft-navigation` and so on) and, for some, the element it came from as a CSS selector, or the kind of press. The browser, the device and the country are not in the request's body, so Vercel must take them from the request itself, as it does for a page view.
+- **Two things Vercel's privacy page leaves out.** It does not list how the page was opened, and it never says the word "cookie". The script touches no cookie and no storage, and a browser check found none set. The Privacy page's sentences on both rest on the script.
+- **One request can hold several pages.** The measurements held back are sent together, so a request made when the page is hidden can carry those of every page visited since the last one. Vercel's privacy page says nothing is stored that would let a browsing session be rebuilt. The Privacy page therefore gives that as Vercel's account.
+- **Automated browsers are ignored,** by the same test as the analytics script: `navigator.webdriver`, or "Headless" in the user agent.
+- **How it differs from the analytics script.** Analytics sends one request per page view at once, and needs nothing from the app. This one sends later and in batches, and wants the route from the app. Read alongside it, the analytics script turned out to use `localStorage` in one case: it saves a user's or a group's id under `__va_attribution` if the app hands it one. This app never does, so nothing is saved.
+- **How it keeps a route beside an address.** When the address changes it notes the route then on its tag for the new address, and notes it again if the tag's `data-route` changes while that address is current. A measurement is given the route noted for its own address, so a late measurement of an earlier page is still filed correctly.
+- **Not used: "Resilient Intake".** Version 2 of the package can load the script from a path Vercel makes up at build time. The plain function only does that if it is handed the build's configuration, which would mean reading the environment under `src`. The fixed path is used.
+
+### Chrome does not report a change of page unless it is asked to (2026-11-29, Vercel)
+
+- **What Vercel says.** A change of page inside an app, a "soft navigation", is measured in Chromium-based browsers, since version 2.1.0 of the package.
+- **What was seen.** The script measures one only when the browser lists `soft-navigation` among its performance entry types. Headless Chrome 150 on this VM does not, started fresh. Started with `--enable-features=SoftNavigationHeuristics` it does, and the script then posts a first paint, a largest paint, layout shift and a response time for each change of page, each under the right route.
+- **What it means.** How many visitors' browsers report soft navigations is not known here. Where they do not, a visit is measured as its first page load and nothing more, which is still what most visits to a four-page site are.
+
+### Speed Insights is two switches, and only a person could flip the second (2026-11-29, Vercel)
+
+- **What it needs.** As with Web Analytics: the package in the code, and Speed Insights enabled for the project in Vercel. What the script's address answers with only the first was not seen: Kevin had enabled it before this code existed, and the address answered 200 on 2026-11-29 with the site still on 0.11.0.
+- **What happened.** The session that briefed this work reported that Vercel's command line refused to enable it without a person, with "Enabling Speed Insights adds a paid feature to this project". Kevin enabled it himself in the dashboard on 2026-11-29.
+- **What the documentation says.** Vercel's limits and pricing page says Speed Insights is free on every plan, with a paid tier called Speed Insights Plus. Which of the two the command line meant, and what the project is charged, was not confirmed by this project.
+- **Where.** `src/analytics.ts`.
 
 ### Hashed files are kept for a year, and a page is checked on every visit (2026-11-26, caching)
 
