@@ -238,12 +238,13 @@ describe('the built-with page, as the build writes it', () => {
 })
 
 describe('the privacy page, as the build writes it', () => {
-  test('has its title and names the two services', async () => {
+  test('has its title and names the three services', async () => {
     const html = await documentAt('/privacy')
 
     expect(html).toContain('<title>Privacy | OK Tuner</title>')
     expect(html).toContain('Sentry')
     expect(html).toContain('Vercel Web Analytics')
+    expect(html).toContain('Vercel Speed Insights')
     expect(html).not.toContain(TUNER_MARK)
   })
 })

@@ -490,7 +490,7 @@ export const pageDescription = (route: AppRoute): string =>
     BuiltWith: () =>
       'What OK Tuner is made of: Foldkit, Effect, the Web Audio API and the rest, all of it open source.',
     Privacy: () =>
-      'What OK Tuner does with data: the sound never leaves your device, there are no ads and no cookies, and visits are counted without identifying anyone.',
+      'What OK Tuner does with data: the sound never leaves your device, there are no ads and no cookies, and visits and page speed are measured without identifying anyone.',
     NotFound: () => 'There is no page at this address.',
   })
 
