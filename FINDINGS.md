@@ -241,7 +241,7 @@ Version 0.8.0 made the tuner usable without sight, and nobody listened to it: no
 
 - **Why.** Kevin asked for a screenshot of the home page, taken with Browserless. A build cannot photograph the site it is about to become, and a build that depended on another service's answer could fail for reasons that have nothing to do with the code. So `bun run og:image` takes the picture of the live home page and the file is committed.
 - **What it costs.** The picture goes stale when the look changes: retake it after the new look is deployed.
-- **Details.** 1200 by 630 pixels. The page is taller than that, so the browser drew a scrollbar down the right edge, which the request hides with a style added for the photograph only. The key is `BROWSERLESS_API_KEY`, optional in `.env.schema` because no build needs it, and the script never prints the request's address, which holds the key.
+- **Details.** 1200 by 630 pixels. The page is taller than that, so the browser drew a scrollbar down the right edge. Since 2026-11-30 the page is loaded in a window tall enough to hold it and the picture is cut from the top (`clip`): the first version added a style to hide the scrollbar, and the site's own Content Security Policy refuses a style added to the page, so it had silently stopped working when the policy went live. The key is `BROWSERLESS_API_KEY`, optional in `.env.schema` because no build needs it, and the script never prints the request's address, which holds the key.
 - **Where.** `scripts/og-image.ts`; `OG_IMAGE_URL` in `src/site.ts`.
 
 ### Visits are counted, on the live site only (2026-11-25, analytics)
