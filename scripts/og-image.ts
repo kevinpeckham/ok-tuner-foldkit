@@ -27,6 +27,9 @@ import { writeFile } from 'node:fs/promises'
 const PAGE_URL = 'https://www.oktuner.com/'
 const WIDTH = 1200
 const HEIGHT = 630
+// The height of the browser window the page is loaded in. It is taller
+// than the picture on purpose: see the request below.
+const WINDOW_HEIGHT = 1600
 const OUTPUT = new URL('../public/og-image.png', import.meta.url)
 
 // Browserless has one address per region. This is its United States one.
@@ -56,13 +59,21 @@ const response = await fetch(
     },
     body: JSON.stringify({
       url: PAGE_URL,
-      options: { type: 'png' },
-      viewport: { width: WIDTH, height: HEIGHT, deviceScaleFactor: 1 },
+      // The window is tall enough to hold the whole page, and the picture
+      // is cut from its top (`clip`). In a window the size of the picture
+      // the page is taller than the window, and the browser draws a
+      // scrollbar down the right edge, which ends up in the picture.
+      //
+      // NOTE: an earlier version hid the scrollbar by adding a style to the
+      // page (`addStyleTag`). The site's Content Security Policy refuses a
+      // style added that way, so it stopped working the day the policy went
+      // live, and said nothing.
+      options: {
+        type: 'png',
+        clip: { x: 0, y: 0, width: WIDTH, height: HEIGHT },
+      },
+      viewport: { width: WIDTH, height: WINDOW_HEIGHT, deviceScaleFactor: 1 },
       gotoOptions: { waitUntil: 'networkidle2' },
-      // The page is taller than the window, so the browser draws a
-      // scrollbar down the right edge. This style, added for the photograph
-      // only, hides it.
-      addStyleTag: [{ content: '::-webkit-scrollbar { display: none; }' }],
     }),
   },
 )
