@@ -8,6 +8,18 @@ Sections: [Why it is built this way](#why-it-is-built-this-way) · [Foldkit and 
 
 ## Why it is built this way
 
+### The layout is full width and left aligned, by Kevin's hand (2026-11-30, layout)
+
+- **What changed.** Kevin edited the layout himself, in his editor against the dev server, and this entry records the result. Every screen was one centred column 600 pixels wide. Now the page fills the window, with side space that grows with it (`page-x-padding`), and each piece of content sets its own limit: the tuner 600 pixels, running text a readable line length (`max-w-prose`), the Built With cards the full width.
+- **The home page leads with the tuner.** The two sentences about what it is come after, with a link named "Instructions". The same two sentences are the page's description for search engines (`TUNER_TEXT` in `src/view.ts`).
+- **The brand** is small capitals in the monospaced face and the accent colour. The page's text is still "OK Tuner": `uppercase` is only how it is drawn.
+- **Headings are in title case,** small words in lower case ("How to Use the Tuner", "What is Saved on Your Device"). The tab titles were left as they were.
+- **The footer's "Learn More" link became a "Privacy" link** in the second row.
+- **Below 360 pixels the page scrolls sideways** (`min-w-[360px]`). Before, it fitted a 320 pixel window.
+- **What it costs.** The link-preview picture is a screenshot of the old home page until it is retaken (`bun run og:image`, after the new look is live).
+- **The open tuning list scrolls again at laptop height.** With the tuner at the top of the page there is less room above the picker, which is where the list opens. Measured in headless Chrome: the list needs 396 pixels and gets 361 in a window 1366 by 768 (ten of eleven tunings show) and 324 at 375 by 667. The scroll shadow added in 0.7.2 shows that there is more. In the backlog.
+- **Where.** `src/layout.ts`, `src/header.ts`, `src/footer.ts`, `src/page/`, `tunerPageView` in `src/view.ts`, `page-x-padding` in `src/styles.css`.
+
 ### Page speed is measured, on the live site only (2026-11-29, analytics)
 
 - **Why.** Kevin asked for Vercel Speed Insights, to see how fast the site is for the people using it, and switched it on for the project in Vercel himself. The site already counted visits, and this follows that closely: one more script from the site's own address, on the same hostnames, started from `src/entry.ts`.
@@ -245,7 +257,7 @@ Version 0.8.0 made the tuner usable without sight, and nobody listened to it: no
 - **Why.** Each page's `<h1>` was "OK Tuner", with the page's name second. Kevin asked for the page's name to be the `<h1>` and the site's name to be a brand in the header, linked to the home page. A screen reader's list of headings then starts with where you are.
 - **The home page's heading is not shown.** It is "Tuner", with Tailwind's `sr-only` class: the tuner needs no title above it. It is still where focus moves when you arrive from another page, so there is no visible sign of focus on arriving there. A screen reader reads it out.
 - **Landmarks.** The `<header>` and `<footer>` sit beside the `<main>`, not inside it, so they are the page's banner and contentinfo. Foldkit's Scene follows the same rule: `role('banner')` does not find a header inside `<main>`.
-- **"Learn More".** The footer's link reads "Learn More" on screen, and carries " about privacy" off screen, so that it means something in a list of links. The visible words come first, so voice control still finds it by them.
+- **"Learn More".** The footer's link reads "Learn More" on screen, and carries " about privacy" off screen, so that it means something in a list of links. The visible words come first, so voice control still finds it by them. Superseded on 2026-11-30: the footer now has a plain "Privacy" link in its second row, and the sentence has no link.
 - **Where.** `src/header.ts`, `src/footer.ts`, `view` in `src/view.ts`; 'pages' in `src/scene.test.ts`.
 
 ### The footer shows a version, not a commit (2026-11-25, footer)
@@ -957,6 +969,19 @@ Version 0.8.0 made the tuner usable without sight, and nobody listened to it: no
 - **What happens.** `tsc` and the lint cover `src` only. A mistake in the build configuration shows as a failed or wrong build. In the backlog.
 
 ## The page and its assets
+
+### A page as wide as the screen is wider than the window (2026-11-30, layout)
+
+- **Symptom.** With `w-screen overflow-x-scroll` on the page's outer element, the page scrolled sideways by 15 pixels and had a second scrollbar along its bottom edge. Only where scrollbars take up room: Windows, and most Linux desktops. On a Mac or a phone, where they float over the page, nothing showed, which is how it passed a look in the browser.
+- **Cause.** `w-screen` is `100vw`, the window's width with its vertical scrollbar included, so the page was wider than the space beside that scrollbar. `overflow-x: scroll` always draws its scrollbar, with or without anything to scroll.
+- **Fix.** `w-full`, and no `overflow-x` at all. `min-w-[360px]` already makes a narrower window scroll, at the level of the document.
+- **How to see it in headless Chrome.** Playwright starts Chrome with `--hide-scrollbars`. Launch with `ignoreDefaultArgs: ['--hide-scrollbars']` and compare `document.documentElement.scrollWidth` with `clientWidth`.
+- **Where.** `PAGE_CLASS` in `src/layout.ts`; `src/layout.test.ts` pins it.
+
+### A class string can be written one class to a line (2026-11-30, Foldkit)
+
+- **What happens.** `h.Class` takes a template string with a class on each line. Foldkit splits the string on any white space (`classObjectFor` in its `html` module), so the element and the prerendered HTML come out the same as from one long line. Tailwind finds the names either way, since it reads the source as text.
+- **Where.** `PAGE_CLASS` in `src/layout.ts`, `LINK_CLASS` in `src/page/link.ts`, the brand in `src/header.ts`.
 
 ### Three things rename the script on a deploy that did not change it (2026-11-26, build)
 

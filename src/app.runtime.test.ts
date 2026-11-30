@@ -296,11 +296,11 @@ describe('pages, clicked through', () => {
 
     // The click. The runtime cancels it, so the browser loads nothing, and
     // the NavigateInternal Command moves the address with `pushState`.
-    const clicked = click(linkNamed('How to use the tuner'))
+    const clicked = click(linkNamed('Instructions'))
 
     expect(clicked.defaultPrevented).toBe(true)
     await eventually(() => {
-      expect(headingText()).toBe('How to use the tuner')
+      expect(headingText()).toBe('How to Use the Tuner')
     })
     expect(window.location.pathname).toBe('/how-to')
     expect(document.title).toBe('How to use the tuner | OK Tuner')
@@ -325,12 +325,12 @@ describe('pages, clicked through', () => {
     window.history.forward()
 
     await eventually(() => {
-      expect(headingText()).toBe('How to use the tuner')
+      expect(headingText()).toBe('How to Use the Tuner')
     })
     expect(window.location.pathname).toBe('/how-to')
 
     // The page's own way back is a link like any other.
-    click(linkNamed('Back to the tuner'))
+    click(linkNamed('Back to the Tuner'))
 
     await eventually(() => {
       expect(headingText()).toBe('Tuner')
@@ -465,10 +465,10 @@ describe('the microphone and its readings', () => {
     await start()
     await listen()
 
-    click(linkNamed('How to use the tuner'))
+    click(linkNamed('Instructions'))
 
     await eventually(() => {
-      expect(headingText()).toBe('How to use the tuner')
+      expect(headingText()).toBe('How to Use the Tuner')
     })
     await eventually(() => {
       expect(microphone.stop).toHaveBeenCalledTimes(1)

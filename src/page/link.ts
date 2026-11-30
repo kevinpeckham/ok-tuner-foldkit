@@ -17,11 +17,44 @@ import { type Html, type HtmlBuilder } from 'foldkit/html'
 import { type Message } from '../main'
 import { PAGE_HEADING_ID } from '../route'
 
-// The look of a link in running text: underlined, and brighter under the
-// pointer. The `focus-visible:` classes draw a ring when the link is
+// The look of a link in running text: underlined, in the colour of the text
+// around it, and in the accent colour under the pointer. The focus ring
+// takes the text's colour too (`outline-current`). The `focus-visible:` classes draw a ring when the link is
 // reached with the keyboard, and not when it is clicked.
-export const LINK_CLASS =
-  'rounded-sm text-slate-100 underline underline-offset-4 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-white'
+export const LINK_CLASS = `
+  opacity-90
+  rounded-sm
+  underline
+  underline-offset-4
+  hover:opacity-100
+  hover:text-accent
+  focus-visible:outline-2
+  focus-visible:outline-offset-4
+  focus-visible:outline-current`
+
+// The look of a link drawn as a button: an outlined box that fills with
+// colour under the pointer. Nothing uses it yet. It is here for the next
+// link that should stand out from running text, and `buttonLink` below
+// builds one. (Tailwind writes these rules into the stylesheet whether or
+// not the class is used, because it finds class names by reading the source
+// as text.)
+export const BUTTON_CLASS = `
+  flex
+  max-w-fit
+  text-blue-300
+  opacity-90
+  outline
+  px-3
+  py-1
+  rounded-md
+  transition-colors
+  hover:bg-blue-300
+  hover:opacity-100
+  hover:text-oxford
+  hover:outline-blue-300
+  focus-visible:outline-2
+  focus-visible:outline-offset-4
+  focus-visible:outline-current`
 
 // The heading that names a page takes these two attributes, on every page.
 // The id is the one the FocusPageHeading Command looks for (src/main.ts):
@@ -50,3 +83,13 @@ export const textLink = (
   label: string,
   h: HtmlBuilder<Message>,
 ): Html => h.a([h.Href(href), h.Class(LINK_CLASS)], [label])
+
+// The same element as `textLink`, with the button's look. It is still a
+// link: it goes to an address, and the runtime handles the click as it does
+// any other link.
+/** A link to `href`, drawn as a button. Not used yet. */
+export const buttonLink = (
+  href: string,
+  label: string,
+  h: HtmlBuilder<Message>,
+): Html => h.a([h.Href(href), h.Class(BUTTON_CLASS)], [label])

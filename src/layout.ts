@@ -1,7 +1,7 @@
 // layout.ts: the frame every screen is drawn in.
 //
 // What this file is. Three strings of Tailwind classes, and nothing from
-// Foldkit: the page ground, the `<main>` and the centred column. They were
+// Foldkit: the page ground, the `<main>` and the block the content sits in. They were
 // written out in `view` in src/view.ts until the crash screen needed the
 // same frame.
 //
@@ -18,20 +18,52 @@
 //
 // Read with: `view` in src/view.ts, which puts the three together.
 
-// The dark ground (`bg-oxford-dark`, a colour defined in styles.css) and
-// the colour of ordinary text. The element is a column as tall as the
-// window (`flex min-h-screen flex-col`), so that a `<main>` with `flex-1`
-// can push a footer to the bottom of a short page.
+// The dark ground (`bg-oxford-dark`, a colour defined in styles.css), the
+// colour and size of ordinary text, and the space kept clear at the left and
+// right edges (`page-x-padding`, a utility defined in styles.css, which grows
+// with the window). The element is a column as tall as the window (`flex
+// min-h-screen flex-col`), so that a `<main>` with `flex-1` can push a footer
+// to the bottom of a short page.
+//
+// `min-w-[360px]` says the layout is not squeezed below 360 pixels: in a
+// narrower window the page keeps that width and scrolls sideways.
+//
+// The classes are written one to a line in a template string, which reads
+// more easily than one long line. Foldkit splits a class string on any white
+// space, new lines included, so the two spellings give the same element.
+//
+// NOTE: the width is `w-full`, not `w-screen`, and there is no
+// `overflow-x-scroll`. `w-screen` is the window's width including its
+// scrollbar, so where scrollbars take up room (Windows, most Linux
+// desktops) the page came out 15 pixels wider than the space it had and
+// scrolled sideways. `overflow-x-scroll` drew a second, permanent scrollbar
+// along the bottom of the page there (FINDINGS.md, "A page as wide as the
+// screen is wider than the window").
 /** The outer element of every screen: the ground, and a full-height column. */
-export const PAGE_CLASS =
-  'flex min-h-screen flex-col bg-oxford-dark text-slate-100'
+export const PAGE_CLASS = `
+  bg-oxford-dark
+  flex
+  flex-col
+  min-h-screen
+  min-w-[360px]
+  page-x-padding
+  text-[18px]
+  sm:text-[17px]
+  lg:text-[18px]
+  text-slate-200
+  w-full`
 
-// `flex-1` takes whatever height the header and the footer leave. `px-6`
-// keeps the text off the edges of a narrow window.
+// `flex-1` takes whatever height the header and the footer leave. The space
+// at the sides is the page's own (`page-x-padding` above), so the header,
+// the `<main>` and the footer line up without each repeating it.
 /** The `<main>` of every screen. */
-export const MAIN_CLASS = 'flex-1 px-6 pb-12'
+export const MAIN_CLASS = 'flex-1 pb-12'
 
-// One centred column, at most 600px wide. The header, the `<main>` and the
-// footer each hold one, so their left edges line up.
-/** The centred column that everything on a screen sits in. */
-export const COLUMN_CLASS = 'mx-auto w-full max-w-[600px]'
+// The block that a screen's content sits in. It fills the width the page
+// leaves, and is aligned to the left edge. Until 2026-11-30 it was a centred
+// column 600 pixels wide. Now each piece of content sets its own limit: the
+// tuner is at most 600 pixels wide and running text is held to a readable
+// line length (`max-w-prose`), while the cards of the Built With page use
+// the whole width.
+/** The block that a screen's content sits in. */
+export const COLUMN_CLASS = 'w-full'

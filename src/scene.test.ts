@@ -1602,10 +1602,10 @@ describe('pages', () => {
     modifyFields(offModel, { route: () => route })
 
   const powerButton = role('button', { name: 'On / Off' })
-  const howToHeading = role('heading', { name: 'How to use the tuner' })
+  const howToHeading = role('heading', { name: 'How to Use the Tuner' })
   // A link is found by its role and its text, as a screen reader names it.
   // `toHaveAttr` then checks where it goes.
-  const backLink = role('link', { name: 'Back to the tuner' })
+  const backLink = role('link', { name: 'Back to the Tuner' })
 
   // The tuner's page has the tuner, and a link to the how-to text in place
   // of the text itself.
@@ -1614,7 +1614,7 @@ describe('pages', () => {
       { update, view },
       given(onRoute(AppRoute.Tuner())),
       expect(powerButton).toExist(),
-      expect(role('link', { name: 'How to use the tuner' })).toHaveAttr(
+      expect(role('link', { name: 'Instructions' })).toHaveAttr(
         'href',
         '/how-to',
       ),
@@ -1631,7 +1631,7 @@ describe('pages', () => {
       given(onRoute(AppRoute.HowTo())),
       expect(howToHeading).toExist(),
       expect(text(/Nothing is recorded\./)).toExist(),
-      expect(role('heading', { name: 'Quick tips', level: 2 })).toExist(),
+      expect(role('heading', { name: 'Quick Tips', level: 2 })).toExist(),
       expect(backLink).toHaveAttr('href', '/'),
       expect(powerButton).toBeAbsent(),
     )
@@ -1690,7 +1690,7 @@ describe('pages', () => {
   // are. Every page has exactly one.
   const pages: ReadonlyArray<readonly [string, AppRoute, string]> = [
     ['tuner', AppRoute.Tuner(), 'Tuner'],
-    ['how-to', AppRoute.HowTo(), 'How to use the tuner'],
+    ['how-to', AppRoute.HowTo(), 'How to Use the Tuner'],
     ['built-with', AppRoute.BuiltWith(), 'Built with'],
     ['privacy', AppRoute.Privacy(), 'Privacy'],
     ['not-found', AppRoute.NotFound({ path: '/nope' }), 'Page not found'],
@@ -1741,9 +1741,12 @@ describe('pages', () => {
       expect(role('heading', { name: 'Tuner', level: 1 })).toHaveClass(
         'sr-only',
       ),
+      // The two sentences sit in a paragraph that also holds the link to
+      // the how-to page, so the paragraph's text is more than the
+      // sentences, and a pattern finds them inside it.
       expect(
         text(
-          'A free chromatic tuner that works in the browser. For guitar, bass, ukulele and other stringed instruments.',
+          /OK Tuner is a free chromatic instrument tuner that works in the browser\. Designed for guitar, bass, ukulele and other stringed instruments\./,
         ),
       ).toExist(),
     )
@@ -1760,9 +1763,9 @@ describe('privacy page', () => {
       { update, view },
       given(privacy),
       expect(role('heading', { name: 'Privacy', level: 1 })).toExist(),
-      expect(role('heading', { name: 'Your microphone', level: 2 })).toExist(),
-      expect(role('heading', { name: 'Error reports', level: 2 })).toExist(),
-      expect(role('heading', { name: 'Visitor counts', level: 2 })).toExist(),
+      expect(role('heading', { name: 'Your Microphone', level: 2 })).toExist(),
+      expect(role('heading', { name: 'Error Reports', level: 2 })).toExist(),
+      expect(role('heading', { name: 'Visitor Counts', level: 2 })).toExist(),
       expect(role('link', { name: 'Sentry' })).toHaveAttr(
         'href',
         'https://sentry.io',
@@ -1775,7 +1778,7 @@ describe('privacy page', () => {
       // Since 0.12.0 the site also times its pages (src/analytics.ts), and
       // the page says so under a heading of its own, with a link to what
       // Vercel says it stores.
-      expect(role('heading', { name: 'Page speed', level: 2 })).toExist(),
+      expect(role('heading', { name: 'Page Speed', level: 2 })).toExist(),
       expect(role('link', { name: 'Vercel Speed Insights' })).toHaveAttr(
         'href',
         'https://vercel.com/docs/speed-insights/privacy-policy',
@@ -1786,7 +1789,7 @@ describe('privacy page', () => {
       expect(
         text(/nothing is shared beyond the two companies named above/),
       ).toExist(),
-      expect(role('link', { name: 'Back to the tuner' })).toHaveAttr(
+      expect(role('link', { name: 'Back to the Tuner' })).toHaveAttr(
         'href',
         '/',
       ),
@@ -1807,9 +1810,9 @@ describe('built-with page', () => {
       { update, view },
       given(builtWith),
       expect(role('heading', { name: 'Built with', level: 1 })).toExist(),
-      expect(role('heading', { name: 'The app', level: 2 })).toExist(),
+      expect(role('heading', { name: 'The App', level: 2 })).toExist(),
       expect(role('heading', { name: 'Sound', level: 2 })).toExist(),
-      expect(role('heading', { name: 'Running it', level: 2 })).toExist(),
+      expect(role('heading', { name: 'Running It', level: 2 })).toExist(),
       expect(role('link', { name: 'Foldkit' })).toHaveAttr(
         'href',
         'https://foldkit.dev',
@@ -1818,7 +1821,7 @@ describe('built-with page', () => {
         'href',
         'https://effect.website',
       ),
-      expect(role('link', { name: 'Back to the tuner' })).toHaveAttr(
+      expect(role('link', { name: 'Back to the Tuner' })).toHaveAttr(
         'href',
         '/',
       ),
@@ -1848,10 +1851,8 @@ describe('footer', () => {
       { update, view },
       given(modifyFields(offModel, { route: () => route })),
       expect(footer).toExist(),
-      // The first row: what kind of site this is, and a link to the page
-      // that backs the claim. On screen the link reads "Learn More". Its
-      // full name adds what it is about, for anyone who hears the link out
-      // of its sentence, in words that are in the page but not on screen.
+      // The first row: what kind of site this is. The page that backs the
+      // claim is the "Privacy" link in the row below.
       expect(
         within(
           footer,
@@ -1860,17 +1861,14 @@ describe('footer', () => {
           ),
         ),
       ).toExist(),
-      expect(inFooter('Learn More about privacy')).toHaveAttr(
-        'href',
-        '/privacy',
-      ),
-      // Row one: the copyright and license line, the Built With page, and
-      // the code.
+      // Row two: the copyright and license line, the Privacy page, the
+      // Built With page, and the code.
+      expect(inFooter('Privacy')).toHaveAttr('href', '/privacy'),
       expect(within(footer, text(/© 2026 Lightning Jar\./))).toExist(),
       expect(inFooter('Apache 2.0 license')).toHaveAttr('href', LICENSE_URL),
       expect(inFooter('Built with Foldkit')).toHaveAttr('href', '/built-with'),
       expect(inFooter('GitHub')).toHaveAttr('href', GITHUB_URL),
-      // Row two: who built it, which version this is, and where it came
+      // Row three: who built it, which version this is, and where it came
       // from.
       expect(inFooter('Lightning Jar')).toHaveAttr('href', LIGHTNING_JAR_URL),
       expect(within(footer, text(`v${VERSION}`))).toExist(),

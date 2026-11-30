@@ -39,7 +39,7 @@ type Section = Readonly<{
 
 const SECTIONS: ReadonlyArray<Section> = [
   {
-    title: 'Your microphone',
+    title: 'Your Microphone',
     paragraphs: [
       [
         'The tuner listens only while it is switched on, and only the On / Off button switches it on. The sound is analysed in your browser, on your device. It is never recorded and never sent anywhere.',
@@ -47,7 +47,7 @@ const SECTIONS: ReadonlyArray<Section> = [
     ],
   },
   {
-    title: 'What is saved on your device',
+    title: 'What is Saved on Your Device',
     paragraphs: [
       [
         'Your chosen tuning and reference pitch are saved in your browser, so they are there next time. They stay on your device. The site sets no cookies.',
@@ -55,7 +55,7 @@ const SECTIONS: ReadonlyArray<Section> = [
     ],
   },
   {
-    title: 'Error reports',
+    title: 'Error Reports',
     paragraphs: [
       [
         'If something goes wrong, the site sends an error report to ',
@@ -68,7 +68,7 @@ const SECTIONS: ReadonlyArray<Section> = [
     ],
   },
   {
-    title: 'Visitor counts',
+    title: 'Visitor Counts',
     paragraphs: [
       [
         'The site counts visits with ',
@@ -84,7 +84,7 @@ const SECTIONS: ReadonlyArray<Section> = [
     ],
   },
   {
-    title: 'Page speed',
+    title: 'Page Speed',
     paragraphs: [
       [
         'The site measures how quickly its pages load and respond with ',
@@ -100,7 +100,7 @@ const SECTIONS: ReadonlyArray<Section> = [
     ],
   },
   {
-    title: 'What there is not',
+    title: 'What There is Not',
     paragraphs: [
       [
         'No adverts and no advertising trackers. No accounts, and nothing asked of you, whatever your age. Nothing is sold, and nothing is shared beyond the two companies named above, Sentry and Vercel.',
@@ -108,7 +108,7 @@ const SECTIONS: ReadonlyArray<Section> = [
     ],
   },
   {
-    title: 'Check it yourself',
+    title: 'Check it Yourself',
     paragraphs: [
       [
         'The site is open source. Everything on this page can be checked against the code on ',
@@ -144,7 +144,7 @@ const sectionView = (section: Section, h: HtmlBuilder<Message>): Html =>
 /** The Privacy page. */
 export const view = (h: HtmlBuilder<Message>): Html =>
   h.div(
-    [],
+    [h.Class('max-w-prose')],
     [
       // The heading that names this page: focus moves here when the page
       // appears (src/page/link.ts, `pageHeadingAttributes`).
@@ -162,6 +162,6 @@ export const view = (h: HtmlBuilder<Message>): Html =>
         ],
       ),
       ...Array.map(SECTIONS, section => sectionView(section, h)),
-      h.p([h.Class('mt-8')], [textLink(tunerRouter(), 'Back to the tuner', h)]),
+      h.p([h.Class('mt-8')], [textLink(tunerRouter(), 'Back to the Tuner', h)]),
     ],
   )

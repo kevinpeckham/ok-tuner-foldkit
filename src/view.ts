@@ -58,7 +58,7 @@
 // part. The drawing in the design ("What is on screen") shows the same
 // screen:
 //
-//   tunerPageView            intro line, the tuner, the link to the how-to page
+//   tunerPageView            the tuner, the intro line, the link to the how-to page
 //     tunerView              the grey pedal body
 //       screenView           the dark screen
 //         levelView          input level bar             (ui: Meter)
@@ -152,7 +152,7 @@ import {
   wholeCents,
 } from './intonation'
 // The classes of the frame every screen is drawn in: the page ground, the
-// `<main>` and the centred column. The crash screen (src/crash.ts) reads the
+// `<main>` and the block the content sits in. The crash screen (src/crash.ts) reads the
 // same three, so it looks like the site without calling this file.
 import { COLUMN_CLASS, MAIN_CLASS, PAGE_CLASS } from './layout'
 // From main.ts: the `Model` this file reads, the `Message` constructors it
@@ -238,6 +238,13 @@ const SETTINGS_NAME = 'Tuner settings'
 // The id of the A4 field. The label's `for` points at it, and the settings
 // menu focuses it on opening (`settingsMenuView`).
 const A4_INPUT_ID = 'a4-input'
+
+// What the tuner is, in two sentences. It is used twice: as the line under
+// the tuner on the home page, and as that page's description for search
+// engines and link previews (`pageDescription` below), so the two cannot
+// drift apart.
+const TUNER_TEXT =
+  'OK Tuner is a free chromatic instrument tuner that works in the browser. Designed for guitar, bass, ukulele and other stringed instruments.'
 
 // DISPLAY
 
@@ -483,8 +490,7 @@ export const pageTitle = (route: AppRoute): string =>
 /** The description of each page, as search engines and link previews show it. */
 export const pageDescription = (route: AppRoute): string =>
   AppRoute.match(route, {
-    Tuner: () =>
-      'A free chromatic tuner that works in the browser, with no ads and nothing to install. For guitar, bass, ukulele and other stringed instruments.',
+    Tuner: () => TUNER_TEXT,
     HowTo: () =>
       'How to use OK Tuner: switch it on, play one string, and read the note, the needle and the nearest string of your tuning.',
     BuiltWith: () =>
@@ -515,7 +521,8 @@ export const canonicalOf = (route: AppRoute): Option.Option<string> =>
 // The body: a dark page ground (`bg-oxford-dark`, a colour defined in
 // styles.css) holding three things, one above the other: the header with
 // the brand, the `<main>` with the page the route names, and the footer.
-// Each is one centred column, at most 600px wide. The header and the
+// Each fills the width the page leaves and starts at its left edge
+// (src/layout.ts). The header and the
 // footer sit outside the `<main>`, which is what makes each a landmark of
 // its own (src/header.ts, src/footer.ts). All three are the same on every
 // page, so they are drawn here once.
@@ -572,9 +579,10 @@ export const view = (model: Model, h: HtmlBuilder<Message>): Document => ({
   ),
 })
 
-// The tuner's page: its heading, a line of introduction, the tuner, and a
-// link to the how-to page. The how-to text itself was here until it moved
-// to a page of its own, which keeps this page to the tuner.
+// The tuner's page: its heading, the tuner, and under it two sentences
+// about what this is and a link to the how-to page. The tuner comes first:
+// it is what a visitor came for, and on a phone it is on screen at once.
+// The how-to text itself was here until it moved to a page of its own.
 //
 // The heading is there and not shown. Every page has one `<h1>` that names
 // it, for a screen reader's list of headings and as the place focus moves
@@ -583,22 +591,23 @@ export const view = (model: Model, h: HtmlBuilder<Message>): Document => ({
 // Tailwind's `sr-only` class: in the page, read out, and off screen.
 //
 // The link is an ordinary `<a>` (src/page/link.ts), and `howToRouter()`
-// builds its path, `/how-to`.
+// builds its path, `/how-to`. It sits inside the paragraph, in a `<span>`
+// drawn as a block so that it starts a line of its own.
 const tunerPageView = (model: Model, h: HtmlBuilder<Message>): Html =>
   h.div(
     [],
     [
       h.h1([...pageHeadingAttributes(h), h.Class('sr-only')], ['Tuner']),
-      h.p(
-        [h.Class('mt-4 mb-8 text-slate-200')],
-        [
-          'A free chromatic tuner that works in the browser. For guitar, bass, ukulele and other stringed instruments.',
-        ],
-      ),
       tunerView(model, h),
       h.p(
-        [h.Class('mt-6')],
-        [textLink(howToRouter(), 'How to use the tuner', h)],
+        [h.Class('mt-7 mb-5 max-w-[600px]')],
+        [
+          TUNER_TEXT,
+          h.span(
+            [h.Class('block mt-5 text-[0.9em] text-blue-200')],
+            [textLink(howToRouter(), 'Instructions', h)],
+          ),
+        ],
       ),
     ],
   )
