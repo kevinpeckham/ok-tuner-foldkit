@@ -366,9 +366,9 @@ const letters = all.selector('[aria-label="Strings"] li [aria-hidden="true"]')
 // matches the start. A regular expression may match part of the name, where
 // a string must match all of it.
 const tuningPicker = role('button', { name: /^Tuning: / })
-// The place under the On / Off button where the page says what it is
-// waiting for. `role="status"` is a polite live region: a screen reader
-// reads out what appears in it, once it has finished what it was saying.
+// The place on the tuner's screen where the page says what it is waiting
+// for. `role="status"` is a polite live region: a screen reader reads out
+// what appears in it, once it has finished what it was saying.
 const statusRegion = role('status')
 // The whole of the line, as the page words it.
 const WAITING_LINE =
@@ -616,8 +616,8 @@ describe('power', () => {
 
 // While the browser's permission prompt is open, the button says
 // "Starting…". To someone who has not noticed the prompt that looks like a
-// tuner that is stuck. So when a start has lasted 1.2 seconds, a line under
-// the button says what the tuner is waiting for, and the line goes when the
+// tuner that is stuck. So when a start has lasted 1.2 seconds, a line on
+// the screen says what the tuner is waiting for, and the line goes when the
 // start ends, whichever way it ends. A start the microphone answers quickly
 // never shows it.
 describe('waiting for the microphone', () => {
@@ -692,60 +692,183 @@ describe('waiting for the microphone', () => {
   })
 })
 
-// Neither line may move the page when it appears or goes. So both are drawn
-// inside one block that is on the page from the first drawing and always
-// keeps its room: beside the On / Off button where the pedal is wide
-// enough, and under it on a phone (`powerRowView` in `src/view.ts`). The
-// view marks the block with a `data-tuner-messages` attribute for these
-// tests to find, since an empty block has no role, name or text.
+// Neither line may move the page when it appears or goes, and since 0.14.0
+// neither has room kept for it on the pedal. Both are drawn on the tuner's
+// dark screen, over the place where the note and the detail line go
+// (`readoutView` and `messagesView` in `src/view.ts`). The screen has a
+// fixed height, and it is empty in exactly the two states that have
+// something to say: starting, and failed. Until 0.14.0 the lines had a
+// block of their own beside the On / Off button, and under it on a phone,
+// which made a phone's pedal 68 pixels taller all the time.
 //
-// What a scene can show is that the block is always there, that both lines
-// are drawn inside it and not beside it, and that the view asked for the
-// classes that keep the room. That the pedal is then the same height with
-// and without a line was measured in headless Chrome, at 1280 and at 375
-// pixels wide. `within(parent, child)` narrows a locator to what is inside
-// another.
-describe('the room kept for a line by the On / Off button', () => {
+// The view marks the screen with a `data-tuner-screen` attribute and the
+// layer that holds the two lines with `data-tuner-messages`, for these
+// tests to find: neither has a role or a name. `within(parent, child)`
+// narrows a locator to what is inside another.
+//
+// What a scene can show is where the lines are in the tree, that each is
+// on the page once, and what a screen reader is given. That the words then
+// fit the screen, that the pedal is the same height in every state and
+// that the colours can be read was measured in headless Chrome, at 320,
+// 375 and 1280 pixels wide (FINDINGS.md, "The waiting line and the failure
+// line are on the tuner's screen").
+describe('the waiting line and the failure line are on the screen', () => {
+  const screen = selector('[data-tuner-screen]')
   const messages = selector('[data-tuner-messages]')
 
   const failedModel: Model = modifyFields(offModel, {
     tuner: () => TunerState.Failed({ failure: MicrophoneFailure.Busy() }),
   })
 
+  // The layer and the status region inside it are there in every state,
+  // from the first drawing: a live region has to be in the page before it
+  // has anything to say. There is one of each, so nothing is left where
+  // the old block was.
   test.each([
     ['before the app is running', firstModel],
     ['off', offModel],
     ['starting', startingModel],
     ['listening', listening()],
     ['failed', failedModel],
-  ])('%s: the block is there, with its room', (_name, start) => {
+  ])(
+    '%s: the screen holds the one layer, and the one status region',
+    (_name, start) => {
+      scene(
+        { update, view },
+        given(start),
+        expect(within(screen, messages)).toExist(),
+        expectAll(all.selector('[data-tuner-messages]')).toHaveCount(1),
+        expect(within(messages, statusRegion)).toExist(),
+        expectAll(all.role('status')).toHaveCount(1),
+      )
+    },
+  )
+
+  // With nothing to say the layer has no words in it. `toHaveText('')`
+  // and not `toBeEmpty`: the layer always holds the status region, which
+  // is an element, and it is the text that must be missing.
+  test.each([
+    ['before the app is running', firstModel],
+    ['off', offModel],
+    ['starting, not yet slow', startingModel],
+    ['listening', listening()],
+  ])('%s: the layer says nothing', (_name, start) => {
     scene(
       { update, view },
       given(start),
-      // Three lines of text on a phone, two beside the button from 640
-      // pixels up, where a line is longer.
-      expect(messages).toHaveClass('min-h-[60px]'),
-      expect(messages).toHaveClass('sm:min-h-[40px]'),
-      expect(within(messages, statusRegion)).toExist(),
+      expect(messages).toHaveText(''),
+      expect(statusRegion).toBeEmpty(),
+      expect(role('alert')).toBeAbsent(),
     )
   })
 
-  test('the waiting line is drawn inside the block', () => {
+  // The waiting line: inside the status region, inside the screen, and
+  // nowhere else on the pedal. Each line is a paragraph, and the pedal has
+  // no other, so counting the paragraphs inside the tuner says that the
+  // words are drawn once. (Counting by text would not: the layer and the
+  // region round the paragraph have the same text as it has.)
+  test('the waiting line is drawn on the screen, once', () => {
     scene(
       { update, view },
       given(offModel),
       click(powerButton),
       timerReports,
-      expect(within(messages, statusRegion)).toHaveText(WAITING_LINE),
+      expect(within(screen, statusRegion)).toHaveText(WAITING_LINE),
+      expectAll(all.selector('[aria-label="Tuner"] p')).toHaveCount(1),
+      // It is drawn in the screen's own light colour, at the strength of
+      // the detail line.
+      expect(within(statusRegion, selector('p'))).toHaveClass('opacity-85'),
       ManagedResource.acquire(managedResources.microphone),
+      expect(messages).toHaveText(''),
     )
   })
 
-  test('the failure line is drawn inside the block', () => {
+  // The failure line: still an `alert`, which a screen reader reads out
+  // the moment it arrives, and now inside the screen. One alert on the
+  // page, and one paragraph on the pedal.
+  test('the failure line is an alert on the screen, once', () => {
     scene(
       { update, view },
       given(failedModel),
+      expect(within(screen, role('alert'))).toHaveText(BUSY),
       expect(within(messages, role('alert'))).toHaveText(BUSY),
+      expectAll(all.role('alert')).toHaveCount(1),
+      expectAll(all.selector('[aria-label="Tuner"] p')).toHaveCount(1),
+      // The status region is still there beside it, and still empty.
+      expect(within(messages, statusRegion)).toBeEmpty(),
+    )
+  })
+
+  // A screen reader must be able to reach the two lines, and must not be
+  // told the same thing twice. So neither sits inside anything hidden
+  // from assistive technology (the needle bar and its numbers are), and
+  // neither is inside the region that speaks the note, which is a sibling
+  // of the screen and not a part of it.
+  test('neither line is hidden, or inside the region that speaks the note', () => {
+    scene(
+      { update, view },
+      given(failedModel),
+      // A selector with a space in it means "somewhere inside", and it
+      // looks inside every hidden element, not only the first.
+      expect(selector('[aria-hidden="true"] [role="alert"]')).toBeAbsent(),
+      expect(selector('[aria-hidden="true"] [role="status"]')).toBeAbsent(),
+      expect(selector('[data-tuner-announcement] [role="alert"]')).toBeAbsent(),
+      expect(
+        selector('[data-tuner-announcement] [role="status"]'),
+      ).toBeAbsent(),
+      expect(
+        selector('[data-tuner-screen] [data-tuner-announcement]'),
+      ).toBeAbsent(),
+      // The screen itself is not hidden and is not a live region: the
+      // detail line inside it changes twenty times a second.
+      expect(screen).not.toHaveAttr('aria-hidden'),
+      expect(screen).not.toHaveAttr('aria-live'),
+      expect(screen).not.toHaveAttr('role'),
+    )
+  })
+
+  // The layer is laid over the note and the detail line and takes no room
+  // of its own (`absolute inset-0`), so no sentence can make the screen
+  // taller. A sentence too long for the room is cut at the last line that
+  // fits (`line-clamp-5`), for the eye only: a screen reader is given the
+  // whole of it. `overflow-hidden` is the backstop for a font with wider
+  // letters than the one the room was measured with.
+  test('the layer takes no room, and a long line is cut to fit', () => {
+    scene(
+      { update, view },
+      given(failedModel),
+      expect(messages).toHaveClass('absolute'),
+      expect(messages).toHaveClass('inset-0'),
+      expect(messages).toHaveClass('overflow-hidden'),
+      expect(role('alert')).toHaveClass('line-clamp-5'),
+      // The type is the detail line's: a pixel smaller below 360 pixels,
+      // which is what keeps the longest sentence to five lines there.
+      expect(role('alert')).toHaveClass('text-[12px]'),
+      expect(role('alert')).toHaveClass('min-[360px]:text-[13px]'),
+    )
+  })
+
+  // The pedal's foot is the On / Off button and nothing else. The button's
+  // frame (`data-tuner-power`) holds the button's words and no others, in
+  // the two states that used to put a line beside it.
+  test.each([
+    ['failed', failedModel, 'On / Off'],
+    [
+      'starting, and slow',
+      modifyFields(offModel, {
+        tuner: () => TunerState.Starting({ attempt: 1, isSlow: true }),
+      }),
+      'Starting…',
+    ],
+  ])('%s: nothing is left beside the button', (_name, start, words) => {
+    scene(
+      { update, view },
+      given(start),
+      expect(selector('[data-tuner-power]')).toHaveText(words),
+      expect(within(selector('[data-tuner-power]'), statusRegion)).toBeAbsent(),
+      expect(
+        within(selector('[data-tuner-power]'), role('alert')),
+      ).toBeAbsent(),
     )
   })
 })
@@ -1340,8 +1463,9 @@ describe('what a screen reader is told', () => {
   })
 
   // The failure line's colour is this project's own, `failure` in
-  // `src/styles.css`: the darkest red that still reads as one, 4.8 to 1
-  // at the foot of the pedal. Measured, like the two above.
+  // `src/styles.css`: a light red for the screen's dark ground. Measured,
+  // like the two above (FINDINGS.md, "The waiting line and the failure
+  // line are on the tuner's screen").
   test('the failure line is drawn in the failure colour', () => {
     scene(
       { update, view },
@@ -2430,6 +2554,105 @@ describe('controls', () => {
       expect(role('listbox')).not.toHaveClass('max-h-64'),
       expect(role('listbox')).not.toHaveClass('overflow-y-auto'),
       expect(role('listbox')).toHaveClass('scroll-cue'),
+      click(role('option', { name: 'Guitar - Standard' })),
+      Command.resolveAllExact(
+        [Listbox.FocusButton, Listbox.Message.CompletedFocusButton()],
+        [SavePreferences, Message.SucceededSavePreferences()],
+      ),
+      Mount.expectEnded(Listbox.AnchorListbox, Listbox.PortalListboxBackdrop),
+    )
+  })
+
+  // How tall a row of the list is. Since the tuner moved to the top of the
+  // page (2026-11-30) the list has 361 pixels above the picker in a window
+  // of laptop height, and eleven rows at their first height needed 396. So
+  // from Tailwind's `sm` width up (640 pixels) a row has less padding
+  // (`sm:py-1`), and the list needs 352. Below that width a row keeps the
+  // padding it had (`py-1.5`): on a phone a row is pressed with a finger,
+  // and must not get smaller. A scene can see the classes and nothing of
+  // the heights, which were measured in headless Chrome (FINDINGS.md, "The
+  // open list's rows are shorter from 640 pixels up").
+  //
+  // `all.role('option')` finds every row, and `nth` picks one out.
+  test('a row of the open list is shorter from 640 pixels up, and no shorter on a phone', () => {
+    scene(
+      { update, view },
+      given(offModel),
+      ...openTuningList,
+      expectAll(all.role('option')).toHaveCount(TUNINGS.length),
+      expect(nth(all.role('option'), 0)).toHaveClass('py-1.5'),
+      expect(nth(all.role('option'), 0)).toHaveClass('sm:py-1'),
+      expect(nth(all.role('option'), TUNINGS.length - 1)).toHaveClass('py-1.5'),
+      expect(nth(all.role('option'), TUNINGS.length - 1)).toHaveClass(
+        'sm:py-1',
+      ),
+      click(role('option', { name: 'Guitar - Standard' })),
+      Command.resolveAllExact(
+        [Listbox.FocusButton, Listbox.Message.CompletedFocusButton()],
+        [SavePreferences, Message.SucceededSavePreferences()],
+      ),
+      Mount.expectEnded(Listbox.AnchorListbox, Listbox.PortalListboxBackdrop),
+    )
+  })
+
+  // A window 320 pixels wide. The page has no minimum width since 0.14.0
+  // (src/layout.test.ts), so the pedal there is 40 pixels narrower than
+  // it had been, and three things on it stopped fitting. Each is given
+  // way below 360 pixels and left as it was from there up, which is what
+  // the `min-[360px]:` variant says: the class after it applies from that
+  // width.
+  //
+  //   - The longest label, "Chromatic: Any Instrument", was cut short with
+  //     an ellipsis (`truncate`), in the list and on the picker's button.
+  //     Below 360 pixels a label wraps onto a second line.
+  //   - Six chips did not fit one row, and the sixth went to a row of its
+  //     own. Below 360 pixels a chip has 8 pixels of padding at each side
+  //     of its letter, not 12.
+  //   - The detail line ("110.0 Hz · 0 cents · in tune") wrapped onto a
+  //     second line, which was drawn over the needle. It never wraps now
+  //     (`whitespace-nowrap`), and below 360 pixels its type is a pixel
+  //     smaller.
+  //
+  // The picker's button is two lines tall on such a phone while Chromatic
+  // is chosen, so below 360 pixels the row of controls lines its two
+  // buttons up at the top (`items-start`) and does not stretch the shorter
+  // one's frame.
+  //
+  // A scene can see the classes. That they are enough was measured in
+  // headless Chrome at 320 pixels (FINDINGS.md, "The page has no minimum
+  // width").
+  test('below 360 pixels a label wraps and the chips and the small type are smaller, and from there up nothing changes', () => {
+    scene(
+      { update, view },
+      given(hearing(110, 0)),
+      expect(text('110.0 Hz · 0 cents · in tune')).toHaveClass(
+        'whitespace-nowrap',
+      ),
+      expect(text('110.0 Hz · 0 cents · in tune')).toHaveClass('text-[12px]'),
+      expect(text('110.0 Hz · 0 cents · in tune')).toHaveClass(
+        'min-[360px]:text-[13px]',
+      ),
+      expect(selector('[data-tuner-controls]')).toHaveClass('items-start'),
+      expect(selector('[data-tuner-controls]')).toHaveClass(
+        'min-[360px]:items-stretch',
+      ),
+      expect(selector('[aria-label="Strings"] li [title]')).toHaveClass('px-2'),
+      expect(selector('[aria-label="Strings"] li [title]')).toHaveClass(
+        'min-[360px]:px-3',
+      ),
+      expect(within(tuningPicker, text('Guitar - Standard'))).toHaveClass(
+        'min-[360px]:truncate',
+      ),
+      expect(within(tuningPicker, text('Guitar - Standard'))).not.toHaveClass(
+        'truncate',
+      ),
+      ...openTuningList,
+      expect(
+        within(role('listbox'), text('Chromatic: Any Instrument')),
+      ).toHaveClass('min-[360px]:truncate'),
+      expect(
+        within(role('listbox'), text('Chromatic: Any Instrument')),
+      ).not.toHaveClass('truncate'),
       click(role('option', { name: 'Guitar - Standard' })),
       Command.resolveAllExact(
         [Listbox.FocusButton, Listbox.Message.CompletedFocusButton()],

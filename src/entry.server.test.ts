@@ -178,7 +178,31 @@ describe('the tuner page, as the build writes it', () => {
     const html = await documentAt('/')
 
     expect(html).toMatch(/<div[^>]*role="status"[^>]*><\/div>/)
+    expect(html.match(/role="status"/g)).toHaveLength(1)
     expect(html).not.toContain('Waiting for the microphone')
+    expect(html).not.toContain('role="alert"')
+  })
+
+  // Since 0.14.0 that region is on the tuner's screen, in the layer laid
+  // over the note and the detail line (`messagesView` in src/view.ts). The
+  // file is text, so its place is read from the order of three marks: the
+  // screen opens, then the layer, then the region as the layer's only
+  // child, and all of it before the string chips, which come after the
+  // screen has closed.
+  test('has the status region inside the screen', async () => {
+    const html = await documentAt('/')
+    const screenAt = html.indexOf('data-tuner-screen')
+    const layerAt = html.indexOf('data-tuner-messages')
+    const statusAt = html.indexOf('role="status"')
+    const stringsAt = html.indexOf('aria-label="Strings"')
+
+    expect(screenAt).toBeGreaterThan(-1)
+    expect(layerAt).toBeGreaterThan(screenAt)
+    expect(statusAt).toBeGreaterThan(layerAt)
+    expect(stringsAt).toBeGreaterThan(statusAt)
+    expect(html).toMatch(
+      /<div[^>]*data-tuner-messages[^>]*><div[^>]*role="status"[^>]*><\/div><\/div>/,
+    )
   })
 
   // The same holds for the region that says the note and whether it is

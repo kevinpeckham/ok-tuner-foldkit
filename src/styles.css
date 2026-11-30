@@ -86,15 +86,16 @@
   --color-maximum-yellow: oklch(0.9406 0.201 113.9);
   /*
    * `failure` is the colour of the line that says the microphone could not
-   * be opened (`text-failure`, in `failureView`). It is a red so dark that
-   * it is nearly black, and has to be. The line sits low on the pedal,
-   * where the grey ground is at its darkest, and text there needs a
-   * contrast of 4.5 to 1. Black itself only reaches 5.1, so there is little
-   * room for colour: Tailwind's darkest red, `red-950`, measured 3.9. This
-   * one measures 4.8 at the foot of the pedal (FINDINGS.md, "How dark the
-   * failure line has to be"). If the pedal's ground changes, measure again.
+   * be opened (`text-failure`, in `failureView`). Since 0.14.0 that line is
+   * on the tuner's dark screen, so the colour is a light red. Text of its
+   * size needs a contrast of 4.5 to 1, and this measures 8.8 against the
+   * lightest corner of the screen's ground, which is where a light colour
+   * has least (FINDINGS.md, "The waiting line and the failure line are on
+   * the tuner's screen"). The hue is the one the colour had before, when
+   * the line sat on the grey pedal and the colour was a red so dark that it
+   * was nearly black: `oklch(0.15 0.06 26)`.
    */
-  --color-failure: oklch(0.15 0.06 26);
+  --color-failure: oklch(0.76 0.14 26);
 }
 
 /*

@@ -8,6 +8,47 @@ Sections: [Why it is built this way](#why-it-is-built-this-way) · [Foldkit and 
 
 ## Why it is built this way
 
+### The waiting line and the failure line are on the tuner's screen (2026-11-30, look)
+
+- **What changed (0.14.0).** "Waiting for the microphone…" and the sentence that says why the microphone could not be opened are drawn on the dark screen, where the note and the detail line go. From 0.7.2 they had a block of their own by the On / Off button, with its room always kept ("A line that comes and goes must have its room kept", below).
+- **Why the screen.** The two lines belong to `Starting` and `Failed`, and in exactly those states the screen shows no reading: no note, no detail line, no needle marker. The screen has a fixed height (`h-[165px]`), so words on it cannot move the page, and no room has to be kept anywhere.
+- **How they are placed.** The note and the detail line sit in a block of their own, `readoutView`, 80 pixels tall in every state. The lines are in a layer laid over it (`messagesView`: `absolute inset-0`), which takes no room. Measured in headless Chrome while listening: every part of the screen and of the controls is where it was before, to a tenth of a pixel, at 375 and 1280 px.
+- **What it gives back.** The pedal is 398.5 px tall at 320, 375 and 1280 px, in every state, the height it had before 0.7.2. A phone's pedal had been 466.5. What is under the tuner starts at 494.5 px (320 and 375) and 531.5 (1280), off, waiting and failed alike. The screen is 165 px in all three.
+- **What it costs.** The On / Off button is back where it was before 0.7.2 (`mt-8`), 11.5 px lower on a desktop than in 0.7.2 to 0.13.0, when it was raised to make room for a line beside it.
+- **The type.** The detail line's: monospaced, 13 px, on lines 16 px tall, centred. A monospaced letter is 0.6 of the type size wide in nearly every font, so the number of lines can be worked out, which it cannot for the system's own font. The longest sentence (`BUSY`) is two lines at 1280 px, four at 375 and five at 320, which is all of the 80 px.
+- **A long message from the browser** (an `Unexpected` failure shows the browser's own text, of any length) is cut after five lines with an ellipsis (`line-clamp-5`), and a word too long for a line breaks inside itself (`wrap-anywhere`). Tried with 200 characters: four lines and whole at 1280 px, five lines and cut at 375 and 320. The cut is for the eye only: the whole text is in the page and a screen reader is given all of it. The same text goes to Sentry in full.
+- **The colours, measured.** The waiting line is the screen's own light text at the detail line's strength: 11.7 to 1 against the lightest ground under it. The failure line is `failure` in `src/styles.css`, now a light red, `oklch(0.76 0.14 26)`: 8.8 to 1. 4.5 is asked for. The screen's ground is a gradient, lightest at the bottom right, and for light text the lightest ground is the worst, so that is what the text is measured against: its own colour made transparent, a screenshot of its box, the lightest pixel. The near-black red the line had on the pedal was made for a light ground and cannot be read on a dark one.
+- **Colour is not the only sign of a failure.** The sentence says what is wrong and what to do, it stands where a note would be, the power light is dark and the button is back to "On / Off". No icon or leading word was added: the design has none.
+- **Screen readers lose nothing.** The waiting line is still a `status` region that is in the page from the first drawing, empty, prerendered file included. The failure line is still an `alert`. Neither is inside anything `aria-hidden` (the needle bar and its numbers are siblings of the readout), and the region that speaks the note is outside the screen, so nothing is said twice. Read from the markup and pinned in `src/scene.test.ts`. Not heard with a screen reader.
+- **The settings menu covers no message now.** Its panel opens under the three dots, over the foot of the pedal, where there is nothing left to cover. Seen at 320, 375 and 1280 px with the failure line showing.
+- **The words can still be selected.** The screen is `pointer-events-none`, which would have made a browser's error message impossible to copy. The two paragraphs take the pointer back (`pointer-events-auto`).
+- **Where.** `readoutView`, `messagesView`, `startHintView` and `failureView` in `src/view.ts`; `--color-failure` in `src/styles.css`; "the waiting line and the failure line are on the screen" in `src/scene.test.ts`; "has the status region inside the screen" in `src/entry.server.test.ts`; the design is `docs/superpowers/specs/2026-11-26-layout-follow-ups-design.md`.
+
+### The page has no minimum width (2026-11-30, layout)
+
+- **What changed (0.14.0).** `min-w-[360px]` is gone from `PAGE_CLASS`. With it, a window narrower than 360 px scrolled sideways.
+- **Why it matters.** WCAG 2.1's success criterion 1.4.10 (Reflow) asks that content work at a width of 320 CSS pixels without scrolling in two directions. That is not only an old phone: a desktop browser 1280 px wide, zoomed to 400% by someone with low vision, is a 320 px window.
+- **A 320 px window is 305 px where scrollbars take room.** Windows and most Linux desktops, which is where the zoomed case lives. So everything was measured at both widths (Playwright hides scrollbars unless launched with `ignoreDefaultArgs: ['--hide-scrollbars']`).
+- **What stopped fitting on the tuner, and the smallest change for each.** All of them apply below 360 px only (`min-[360px]:` puts back what was there), so nothing moves from 360 px up: measured.
+  - The longest tuning label, "Chromatic: Any Instrument" (177 px), was cut with an ellipsis: the list gives a label 168 px and the picker's button 140. Below 360 px a label wraps. The button is two lines tall while Chromatic is chosen, and the row of controls lines its buttons up at the top there, or the grid stretched the settings button's frame into an empty box.
+  - Six string chips at 12 px of side padding are 258 px, and the pedal gives them 248. The sixth went to a row of its own. Below 360 px the padding is 8 px: 210 px, which also fits the 233 left beside a scrollbar. A smaller gap between the chips was tried first: it fits 320 (238 px), and by the sums not 305.
+  - The detail line ("110.0 Hz · 0 cents · in tune", 218 px at 13 px type) wrapped onto a second line, which was drawn over the needle. It is `whitespace-nowrap` now, at every width, and 12 px below 360. A line with a four-figure frequency measured 209 px against the 208 the screen gives it, and the longest there can be is about 216 by the sums. The rest runs into the screen's own padding, 16 px a side, evenly on both sides: a centred grid item wider than its cell overflows on both sides, not only to the right.
+  - The longest failure sentence needed six lines of 13 px type beside a scrollbar, one more than fit. The two lines take the detail line's size, 12 px below 360: five lines, with and without the scrollbar.
+- **The other screens needed nothing.** How-to, Built With, Privacy, the not-found page and the crash screen were looked at and measured at 320 px: no sideways scroll, nothing over the edge, nothing cut.
+- **Not changed.** The footer's last row breaks after a divider at 320 px, which leaves a "|" at the end of a line. It did the same inside the 360 px page.
+- **Tailwind still writes the old rule.** `.min-w-\[360px\]` is in the built stylesheet because comments and a test name it, and Tailwind reads comments ("Tailwind reads comments and documents as if they were markup", below). Nothing uses it.
+- **Where.** `PAGE_CLASS` in `src/layout.ts`, pinned in `src/layout.test.ts`; `stringView`, `controlsView`, `tuningPickerView`, `readoutView` and `MESSAGE_CLASS` in `src/view.ts`; "below 360 pixels…" in `src/scene.test.ts`.
+
+### The open list's rows are shorter from 640 pixels up (2026-11-30, look)
+
+- **Symptom.** Since the tuner moved to the top of the page the open tuning list had 361 px above the picker in a window 1366 by 768 and needed 396, so the banjo, the last of eleven, was out of sight. The same at 1024 by 768, 1280 by 720 and 1280 by 600.
+- **Fix (0.14.0).** A row has 4 px of padding where it had 6, from Tailwind's `sm` width up (`sm:py-1`): 30.5 px a row, and 352 for the list. Below 640 px a row is as it was, 34.5 px: on a phone it is pressed with a finger, and it was already under the 44 px usually asked of a touch target.
+- **Where all eleven show now, measured in headless Chrome with the page not scrolled.** 1920 by 1080, 1440 by 900, 1366 by 768, 1366 by 657, 1280 by 720, 1280 by 600, 1024 by 768, 820 by 1180, 768 by 1024 and 640 by 768. On a phone held upright, from about 800 px tall: 430 by 932, 414 by 896, 390 by 844, 375 by 812 and 360 by 800, which open downwards and were whole before too.
+- **Where the list still scrolls, with its soft edge.** A short phone: 375 by 667 and 360 by 640 (324 px for a list of 396), and 320 by 568 (324 for 418: the first label is two lines there). A phone on its side: 667 by 375 and 844 by 390 (323 for 352). And any window once the page is scrolled far enough to take the room above the picker away.
+- **There are 9 px to spare at laptop height.** A twelfth tuning will not fit.
+- **Weighed and left: a list that covers its own button.** See "A Listbox cannot be asked to cover its button", under Foldkit and Effect.
+- **Where.** `itemToConfig` in `tuningPickerView`, `src/view.ts`; "a row of the open list is shorter from 640 pixels up" in `src/scene.test.ts`.
+
 ### The layout is full width and left aligned, by Kevin's hand (2026-11-30, layout)
 
 - **What changed.** Kevin edited the layout himself, in his editor against the dev server, and this entry records the result. Every screen was one centred column 600 pixels wide. Now the page fills the window, with side space that grows with it (`page-x-padding`), and each piece of content sets its own limit: the tuner 600 pixels, running text a readable line length (`max-w-prose`), the Built With cards the full width.
@@ -15,9 +56,9 @@ Sections: [Why it is built this way](#why-it-is-built-this-way) · [Foldkit and 
 - **The brand** is small capitals in the monospaced face and the accent colour. The page's text is still "OK Tuner": `uppercase` is only how it is drawn.
 - **Headings are in title case,** small words in lower case ("How to Use the Tuner", "What is Saved on Your Device"). The tab titles were left as they were.
 - **The footer's "Learn More" link became a "Privacy" link** in the second row.
-- **Below 360 pixels the page scrolls sideways** (`min-w-[360px]`). Before, it fitted a 320 pixel window.
+- **Below 360 pixels the page scrolls sideways** (`min-w-[360px]`). Before, it fitted a 320 pixel window. Undone in 0.14.0 ("The page has no minimum width", above).
 - **What it costs.** The link-preview picture is a screenshot of the old home page until it is retaken (`bun run og:image`, after the new look is live).
-- **The open tuning list scrolls again at laptop height.** With the tuner at the top of the page there is less room above the picker, which is where the list opens. Measured in headless Chrome: the list needs 396 pixels and gets 361 in a window 1366 by 768 (ten of eleven tunings show) and 324 at 375 by 667. The scroll shadow added in 0.7.2 shows that there is more. In the backlog.
+- **The open tuning list scrolls again at laptop height.** With the tuner at the top of the page there is less room above the picker, which is where the list opens. Measured in headless Chrome: the list needs 396 pixels and gets 361 in a window 1366 by 768 (ten of eleven tunings show) and 324 at 375 by 667. The scroll shadow added in 0.7.2 shows that there is more. Since 0.14.0 the rows are shorter from 640 pixels up and the list shows whole at laptop height ("The open list's rows are shorter from 640 pixels up", above).
 - **Where.** `src/layout.ts`, `src/header.ts`, `src/footer.ts`, `src/page/`, `tunerPageView` in `src/view.ts`, `page-x-padding` in `src/styles.css`.
 
 ### Page speed is measured, on the live site only (2026-11-29, analytics)
@@ -147,6 +188,7 @@ Version 0.8.0 made the tuner usable without sight, and nobody listened to it: no
 - **Fix.** A colour of the project's own, `failure` in `src/styles.css`: `oklch(0.15 0.06 26)`, a red that is nearly black. 4.79 to 1 at the darkest ground, at 1280, 375 and 320 px (two, three and four lines of text). For comparison, the waiting line's `slate-950` is 4.87.
 - **How it was measured.** The line's text is made transparent, a screenshot is taken, and the darkest pixel in the line's box is the ground. The text colour is opaque, so the ratio is exact.
 - **If the pedal changes,** measure again: there is under half a point of room.
+- **Since 0.14.0** the failure line is on the tuner's dark screen and `failure` is a light red ("The waiting line and the failure line are on the tuner's screen", above). No text of ours is left on the foot of the pedal but the badge. What this entry says about the pedal's ground still holds for anything put there.
 - **Where.** `failureView` in `src/view.ts`; `--color-failure` in `src/styles.css`.
 
 ### In tune is decided on the number as shown (2026-11-26, tuner)
@@ -166,6 +208,7 @@ Version 0.8.0 made the tuner usable without sight, and nobody listened to it: no
 - **How the two lines clear the badge.** The badge sits in the bottom right corner, out of the flow. The row carries `pb-3`, which with the pedal's own padding ends the last line of text 2 px above the badge's lettering, so a line may run the full width. On `main` the four-line sentence on a phone ran 6 px into the badge. To make that room on the desktop the button sits 11.5 px higher than it did.
 - **What still moves the page.** The longest sentence at 320 px (four lines, where three are kept) and a long message from the browser itself. In the backlog.
 - **The room is measured for one font.** Three lines and two are what headless Chrome on Linux needs. A system font with wider letters could need a line more.
+- **Since 0.14.0 there is no such room.** Both lines are on the tuner's screen, the block by the button is gone, and the pedal is 398.5 px at every width ("The waiting line and the failure line are on the tuner's screen", above). The rule in the title still holds: the room is now the screen's.
 - **Where.** `powerRowView` and `messagesView` in `src/view.ts`; "the room kept for a line" in `src/scene.test.ts`; the design is `docs/superpowers/specs/2026-11-26-rough-edges-design.md`.
 
 ### The title does not say "ad-free" or "tracker-free" (2026-11-26, page content)
@@ -211,7 +254,7 @@ Version 0.8.0 made the tuner usable without sight, and nobody listened to it: no
 - **Why the clock and not the Permissions API.** Kevin's decision. `navigator.permissions.query({ name: 'microphone' })` can say that the person has yet to be asked. The reason given was that Firefox does not support that name. That is out of date: MDN's compatibility data lists it in Firefox from version 132 (October 2024), Chrome from 64 and Safari from 16. The clock still has two things the query has not: it works in a browser older than those, and it also speaks up when a start is slow with no prompt open. Using the query to show the line at once, with the clock as the fallback, is a possible later change.
 - **Why the attempts are numbered.** A Command runs to its end once returned, so a timer can report after its start is over. In any state but `Starting` the report changes nothing. But switch the tuner on, off and on again inside 1.2 seconds, and the first timer reports during the second start. Unnumbered, that showed the line for 0.2 seconds on a start that then opened (seen in headless Chrome with the comparison taken out). So the Model counts starts (`startCount`), `Starting` carries its `attempt`, the Command and its Message carry the same number, and `update` acts on a report only for the attempt in progress. `@foldkit/ui`'s hover intent numbers its delays the same way.
 - **Why the status region is always in the page.** The line is announced through `role="status"`. A screen reader announces a change inside a live region it already knows about, and may say nothing when a region arrives with its text already in it (MDN, "ARIA live regions": include the region in the initial markup). So the region is drawn empty from the first render, prerendered file included, and only the paragraph inside it comes and goes. A `role="alert"`, like the failure line, is the exception browsers make. Not checked with a screen reader.
-- **What a visitor sees.** A start that needs no prompt took about 0.11 seconds in headless Chrome, so it never shows the line. The line's contrast against the pedal is 4.9:1 at its lowest. The pedal grew by the height of the line while it showed, until 0.7.2 kept its room ("A line that comes and goes must have its room kept", above).
+- **What a visitor sees.** A start that needs no prompt took about 0.11 seconds in headless Chrome, so it never shows the line. The line's contrast against the pedal is 4.9:1 at its lowest. The pedal grew by the height of the line while it showed, until 0.7.2 kept its room ("A line that comes and goes must have its room kept", above). Since 0.14.0 the line is on the tuner's screen, not under the button, at 11.7 to 1.
 - **No cancel button.** The browser's prompt has one.
 - **Where.** `WaitBeforeSlowStartHint`, `startTuner` and `CompletedWaitBeforeSlowStartHint` in `src/main.ts`; `startHintView` in `src/view.ts`; "waiting for the microphone" in both test files; the design is `docs/superpowers/specs/2026-11-26-microphone-polish-design.md`.
 
@@ -348,6 +391,14 @@ Version 0.8.0 made the tuner usable without sight, and nobody listened to it: no
 - **Why.** The design said both "the note turns green in tune" and "colours match the original". In the live original the green class is overridden and never shows. Kevin looked at the result and kept it as it is.
 
 ## Foldkit and Effect
+
+### A Listbox cannot be asked to cover its button (2026-11-30, Foldkit)
+
+- **What was wanted.** An open tuning list that uses the whole height of the window when it has to, overlapping the picker's button, so that eleven tunings show where there is too little room above and below.
+- **What the component offers.** A Listbox's `anchor` is an `AnchorConfig`: `placement`, `gap`, `offset`, `padding`, `portal` and `isPlacementLocked` (`repos/foldkit/packages/ui/src/anchor/anchor.ts`). The list is placed by Floating UI's `offset`, `flip`, `shift` and `size`, in that order, and `shift` is given only a padding. With a placement above or below, `shift` then moves the list sideways only: sliding it along the other axis, over the button, is an option of `shift` that the component does not pass on.
+- **What comes closest.** A negative `gap`. It is handed to `offset` as the distance between button and list, so `gap: -40` lays the list over the button. But it does so always, in every window, by a number of pixels that has to be the button's height written out by hand, and it gains only that height and the gap, about 44 px. By the sums that is enough at 1366 by 768 with 7 px to spare, and not enough on a short phone (324 px for a list of 396). Worked out, not tried.
+- **What was done.** Shorter rows from 640 pixels up ("The open list's rows are shorter from 640 pixels up", above). A list that covers its button only when it must would be a change to Foldkit.
+- **Where.** `anchor` in `tuningPickerView`, `src/view.ts`.
 
 ### A Popover's `isDisabled` reaches its button, not an open panel (2026-11-28, Foldkit)
 
@@ -586,6 +637,18 @@ Version 0.8.0 made the tuner usable without sight, and nobody listened to it: no
 - **How it was checked.** The comments were added without touching code: each file, with comments stripped, was compared before and after.
 
 ## Testing
+
+### In a Scene, text is found on every element round it, and `within` looks in the first parent only (2026-11-30, tests)
+
+- **`all.text(words)` counted three elements where the page showed the words once.** A paragraph, the `status` region round it and the layer round that all have the same text, and each is a match. To say "these words are drawn once", count something that cannot nest: the paragraphs inside the tuner (`all.selector('[aria-label="Tuner"] p')`).
+- **`within(parent, child)` resolves the parent to one element, the first match, and looks inside that.** So `within(selector('[aria-hidden="true"]'), role('alert'))` being absent says only that the first hidden element holds no alert. A selector with a space in it looks inside every match: `selector('[aria-hidden="true"] [role="alert"]')`. Read from `within` and `selector` in `repos/foldkit/packages/foldkit/src/test/query.ts`.
+- **Where.** "the waiting line and the failure line are on the screen" in `src/scene.test.ts`.
+
+### Whether a clamped line was cut can be read from its heights (2026-11-30, tests)
+
+- **What happens.** An element with `line-clamp-5` that holds more than five lines is five lines tall, and its `scrollHeight` is the height of all of them. So `scrollHeight > clientHeight` says the text was cut, in a real browser. That is how the browser check tells "the longest sentence shows whole at 320 px" from "it was quietly cut at the fifth line", which look the same to a check that only asks whether the text is inside the screen.
+- **Contrast of light text is measured against the lightest ground.** The earlier measurements were of dark text on the pedal and took the darkest pixel. The colour of the text is read from the browser by painting it into a one-pixel canvas, which also turns an `oklch(...)` value into red, green and blue. The sums are done in a blank page, where the site's Content Security Policy does not apply to a `data:` image.
+- **Where.** The browser check for 0.14.0, kept outside the repository like the others (`FINDINGS.md`, "Checking the real page in headless Chrome, with and without a microphone").
 
 ### The live hostname can be pointed at a local server (2026-11-29, tests)
 
