@@ -84,7 +84,7 @@ describe('the not-found page, as the build writes it', () => {
     expect(html).toContain('<title>Page not found | OK Tuner</title>')
     expect(html).toContain('Page not found')
     expect(html).toContain('There is no page at this address.')
-    expect(html).toContain('Back to the tuner')
+    expect(html).toContain('Back to the Tuner')
     expect(html).toContain('href="/"')
     expect(html).not.toContain(TUNER_MARK)
   })
@@ -121,7 +121,7 @@ describe('the tuner page, as the build writes it', () => {
     expect(html).toContain('On / Off')
     expect(html).toContain(TUNER_MARK)
     expect(html).toContain('href="/how-to"')
-    expect(html).not.toContain('Quick tips')
+    expect(html).not.toContain('Quick Tips')
   })
 
   // A browser shows this file before the script has run, when a press on
@@ -220,7 +220,7 @@ describe('the how-to page, as the build writes it', () => {
     const html = await documentAt('/how-to')
 
     expect(html).toContain('<title>How to use the tuner | OK Tuner</title>')
-    expect(html).toContain('Quick tips')
+    expect(html).toContain('Quick Tips')
     expect(html).toContain('Nothing is recorded.')
     expect(html).not.toContain(TUNER_MARK)
   })

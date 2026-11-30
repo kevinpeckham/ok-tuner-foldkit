@@ -141,3 +141,14 @@
     100% 16px;
   background-attachment: local, local, scroll, scroll;
 }
+
+/*
+ * The space kept clear at the left and right edges of every screen. It grows
+ * with the window: 16px on a phone, up to 192px on a very wide display.
+ * `@utility` is Tailwind 4's way to add a class of our own that works like a
+ * built-in one, and `@apply` builds it from existing utilities. The page's
+ * outer element takes it (PAGE_CLASS in src/layout.ts).
+ */
+@utility page-x-padding {
+  @apply px-4 sm:px-6 md:px-7 lg:px-8 xl:px-24 2xl:px-48;
+}

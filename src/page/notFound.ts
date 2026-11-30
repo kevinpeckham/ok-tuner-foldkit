@@ -49,6 +49,6 @@ export const view = (h: HtmlBuilder<Message>): Html =>
         [h.Class('mt-3 text-slate-200')],
         ['There is no page at this address.'],
       ),
-      h.p([h.Class('mt-6')], [textLink(tunerRouter(), 'Back to the tuner', h)]),
+      h.p([h.Class('mt-6')], [textLink(tunerRouter(), 'Back to the Tuner', h)]),
     ],
   )

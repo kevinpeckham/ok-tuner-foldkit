@@ -62,6 +62,10 @@ Found by the review of the routing change on 2026-11-25, and left as they were.
 
 ## Look
 
+- **The open tuning list does not fit a laptop-height window.** Since the layout of 2026-11-30 put the tuner at the top of the page, the list has 361 px in a window 1366 by 768 and needs 396, so the last tuning (banjo) is reached by scrolling. A shadow at the list's edge says there is more. Ways out: shorter rows, a list that may cover the picker, or more room above the tuner.
+- **Below 360 px wide the page scrolls sideways.** The layout of 2026-11-30 set a minimum width. It fitted a 320 px window before. Decide whether 320 px phones matter.
+- **The link-preview picture shows the old home page** until `bun run og:image` is run against the live site and the result committed.
+- **`buttonLink` and `BUTTON_CLASS` in `src/page/link.ts` are not used yet.** Added with the layout of 2026-11-30 for a later link. Use them or remove them.
 - **Custom device skins for the tuner.** Other faces for the pedal, chosen by the person and remembered with the tuning and A4.
 - **A color-splash background** behind the tuner, in place of the flat dark ground.
 - **The room kept for a line by the On / Off button: too much on a phone, and not always enough.** Since 0.7.2 the waiting line and the failure line have their room kept, so the page no longer moves. Beside the button, from 640 px up, that costs nothing. Under it on a phone it makes the pedal 68 px taller all the time (466.5 px against 398.5), for a line that is rarely there. And two things still outgrow the room and move the page as before: the longest sentence on a 320 px phone (four lines where three are kept, 20 px), and a long message from the browser itself. Measured in headless Chrome on 2026-11-26. The way to get the height back is to show both lines on the tuner's screen, which is empty whenever either shows: weighed and left out of `docs/superpowers/specs/2026-11-26-rough-edges-design.md` because it changes where the tuner speaks.

@@ -37,7 +37,7 @@ type Group = Readonly<{
 // The content of the page, as data. The view below only lays it out.
 const GROUPS: ReadonlyArray<Group> = [
   {
-    title: 'The app',
+    title: 'The App',
     blurb: 'A web page, so it runs in the browser you already have.',
     items: [
       {
@@ -90,13 +90,13 @@ const GROUPS: ReadonlyArray<Group> = [
     ],
   },
   {
-    title: 'Running it',
+    title: 'Running It',
     blurb: 'A static site, with no accounts and no database.',
     items: [
       {
         name: 'Vercel',
         url: 'https://vercel.com',
-        what: 'Builds and hosts the site, and counts visits and measures page speed without cookies. The pages are built ahead of time, so there is no server.',
+        what: 'Builds and hosts the site, and counts visits and measures page speed without cookies.',
       },
       {
         name: 'Sentry',
@@ -116,7 +116,7 @@ const GROUPS: ReadonlyArray<Group> = [
     ],
   },
   {
-    title: 'Checking it',
+    title: 'Checking It',
     blurb: 'What is run before a change goes live.',
     items: [
       {
@@ -141,18 +141,18 @@ const GROUPS: ReadonlyArray<Group> = [
 // `update` answers with a full page load (`LoadExternal` in src/main.ts).
 const itemView = (item: Item, h: HtmlBuilder<Message>): Html =>
   h.li(
-    [h.Class('rounded-md border border-white/20 p-3')],
+    [h.Class('rounded-md border border-white/20 p-3 bg-blue-300/5')],
     [
       h.a(
         [
           h.Href(item.url),
           h.Class(
-            'rounded-sm font-semibold text-slate-50 underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-white',
+            'rounded-sm font-[500] opacity-95 underline-offset-4 underline hover:opacity-100 hover:text-accent focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-white',
           ),
         ],
         [item.name],
       ),
-      h.p([h.Class('mt-1 text-sm text-slate-300')], [item.what]),
+      h.p([h.Class('mt-3 opacity-90')], [item.what]),
     ],
   )
 
@@ -161,12 +161,12 @@ const itemView = (item: Item, h: HtmlBuilder<Message>): Html =>
 // they never change, so there is nothing for a key to keep track of.
 const groupView = (group: Group, h: HtmlBuilder<Message>): Html =>
   h.section(
-    [h.Class('mt-8')],
+    [h.Class('mt-12')],
     [
-      h.h2([h.Class('font-semibold text-slate-50')], [group.title]),
-      h.p([h.Class('mt-1 text-sm text-slate-300')], [group.blurb]),
+      h.h2([h.Class('font-semibold text-accent')], [group.title]),
+      h.p([h.Class('mt-1 max-w-prose opacity-90')], [group.blurb]),
       h.ul(
-        [h.Class('mt-3 grid gap-2 sm:grid-cols-2')],
+        [h.Class('mt-3 grid gap-4 sm:grid-cols-2')],
         Array.map(group.items, item => itemView(item, h)),
       ),
     ],
@@ -186,12 +186,12 @@ export const view = (h: HtmlBuilder<Message>): Html =>
       h.h1(
         [
           ...pageHeadingAttributes(h),
-          h.Class('mt-8 font-semibold text-slate-50 outline-none'),
+          h.Class('mt-8 font-semibold text-[20px] outline-none lg:text-[22px]'),
         ],
         ['Built with'],
       ),
       h.p(
-        [h.Class('mt-3 leading-relaxed text-slate-200')],
+        [h.Class('mt-3 leading-relaxed max-w-prose opacity-90')],
         [
           'OK Tuner is open source and made mostly of other open-source work. This is the list, for the curious and for anyone who wants to run their own copy. The code is on ',
           textLink(GITHUB_URL, 'GitHub', h),
@@ -200,7 +200,7 @@ export const view = (h: HtmlBuilder<Message>): Html =>
       ),
       ...Array.map(GROUPS, group => groupView(group, h)),
       h.p(
-        [h.Class('mt-8 text-sm text-slate-300')],
+        [h.Class('mt-8 opacity-90')],
         [
           'Built by ',
           textLink(LIGHTNING_JAR_URL, 'Lightning Jar', h),
@@ -209,6 +209,6 @@ export const view = (h: HtmlBuilder<Message>): Html =>
           '.',
         ],
       ),
-      h.p([h.Class('mt-6')], [textLink(tunerRouter(), 'Back to the tuner', h)]),
+      h.p([h.Class('mt-6')], [textLink(tunerRouter(), 'Back to the Tuner', h)]),
     ],
   )

@@ -42,8 +42,11 @@ const HOW_TO_TIPS: ReadonlyArray<string> = [
 
 // VIEW
 
-// The page: the boxed text, then a link back to the tuner. `h.div` with no
-// attributes is only a wrapper, there so that the function returns one Html.
+// The page: its heading and opening paragraph, the tips in a box, then a
+// link back to the tuner. `h.div` with no attributes is only a wrapper,
+// there so that the function returns one Html. `max-w-prose` holds the text
+// to a line length that reads comfortably, now that the page is as wide as
+// the window (src/layout.ts).
 //
 // The tips are mapped from `HOW_TO_TIPS` with Effect's `Array.map`. They are
 // not keyed: the list never changes, so there is nothing for a key to keep
@@ -64,34 +67,35 @@ export const view = (h: HtmlBuilder<Message>): Html =>
     [],
     [
       h.section(
-        [
-          h.Class(
-            'mt-8 rounded-md border border-white/70 p-5 leading-relaxed text-slate-200',
-          ),
-        ],
+        [h.Class('leading-relaxed max-w-prose')],
         [
           // The heading that names this page: focus moves here when the
           // page appears (src/page/link.ts, `pageHeadingAttributes`).
           h.h1(
             [
               ...pageHeadingAttributes(h),
-              h.Class('font-semibold text-slate-50 outline-none'),
+              h.Class('font-semibold text-[24px] outline-none'),
             ],
-            ['How to use the tuner'],
+            ['How to Use the Tuner'],
           ),
           h.p(
-            [h.Class('mt-3')],
+            [h.Class('mt-3 opacity-90')],
             [
               'You can choose your tuning and reference pitch first. Then press On / Off to switch the tuner on. The first time, your browser asks to use the microphone. Play a single string or note. The nearest note shows large, the needle reads how many cents sharp or flat it is (green within five), and the string of your tuning it is closest to lights up. Nothing is recorded.',
             ],
           ),
-          h.h2([h.Class('mt-5 font-semibold text-slate-50')], ['Quick tips']),
-          h.ul(
-            [h.Class('mt-3 list-disc space-y-2 pl-5')],
-            Array.map(HOW_TO_TIPS, tip => h.li([], [tip])),
+          h.div(
+            [h.Class('border px-4 mt-5 pt-4 pb-5 rounded-sm')],
+            [
+              h.h2([h.Class('font-semibold text-[18px]')], ['Quick Tips']),
+              h.ul(
+                [h.Class('mt-3 list-disc space-y-2 pl-5 opacity-90')],
+                Array.map(HOW_TO_TIPS, tip => h.li([], [tip])),
+              ),
+            ],
           ),
         ],
       ),
-      h.p([h.Class('mt-6')], [textLink(tunerRouter(), 'Back to the tuner', h)]),
+      h.p([h.Class('mt-6')], [textLink(tunerRouter(), 'Back to the Tuner', h)]),
     ],
   )

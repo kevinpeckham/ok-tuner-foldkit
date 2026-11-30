@@ -12,7 +12,6 @@
 // landmark, as the `<footer>` is its "contentinfo" (src/footer.ts).
 import { type Attribute, type Html, type HtmlBuilder } from 'foldkit/html'
 
-import { COLUMN_CLASS } from './layout'
 import { tunerRouter } from './route'
 
 // VIEW
@@ -41,22 +40,30 @@ export const view = <Message>(
   h: HtmlBuilder<Message>,
 ): Html =>
   h.header(
-    [h.Class('px-6 pt-12')],
+    [h.Class('mb-6 pt-4 lg:pt-12')],
     [
-      h.div(
-        [h.Class(COLUMN_CLASS)],
+      // The brand: small capitals in the monospaced face, in the accent
+      // colour (`text-accent`, defined in styles.css). `uppercase` is only
+      // how it is drawn. The text in the page is still "OK Tuner", which is
+      // what a screen reader says and what the tests look for.
+      h.a(
         [
-          h.a(
-            [
-              h.Href(tunerRouter()),
-              h.Class(
-                'rounded-sm font-serif text-3xl text-slate-100 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-white',
-              ),
-              ...brandLinkAttributes,
-            ],
-            ['OK Tuner'],
-          ),
+          h.Href(tunerRouter()),
+          h.Class(`
+            rounded-sm
+            font-mono
+            font-[500]
+            text-accent
+            text-[18px]
+            uppercase
+            lg:text-[22px]
+            hover:text-white
+            focus-visible:outline-2
+            focus-visible:outline-offset-4
+            focus-visible:outline-white`),
+          ...brandLinkAttributes,
         ],
+        ['OK Tuner'],
       ),
     ],
   )
