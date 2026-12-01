@@ -21,7 +21,8 @@
 //   2. sorts them into kept and not kept, by the rules in
 //      src/worker/kept.ts;
 //   3. checks the list: every address a kept page or the manifest names
-//      must be on it. If one is not, the build fails here;
+//      must be on it, and every kept file under `/assets/` must be named
+//      by every page. If either is not so, the build fails here;
 //   4. works out the build's version, from the contents of every kept
 //      file and of the worker's own code;
 //   5. bundles the worker (src/worker/sw.ts and what it imports) into
@@ -61,6 +62,7 @@ import { OFFLINE_MODE } from '../src/offline'
 import {
   WORKER_PATH,
   addressesOf,
+  assetsNotNamedBy,
   keptOf,
   manifestReferencesOf,
   problemsWith,
@@ -170,21 +172,35 @@ const fileAt = (address: string): string =>
 const pages = [...kept.pages, kept.notFoundPage].filter(
   address => address !== kept.notFoundPage || built.includes(address),
 )
+const documents = await Promise.all(
+  pages.map(async page => ({
+    page,
+    html: await readFile(fileAt(page), 'utf8'),
+  })),
+)
 const references = [
-  ...(
-    await Promise.all(
-      pages.map(async page =>
-        referencesOf(await readFile(fileAt(page), 'utf8')),
-      ),
-    )
-  ).flat(),
+  ...documents.flatMap(({ html }) => referencesOf(html)),
   ...(built.includes(MANIFEST)
     ? manifestReferencesOf(await readFile(fileAt(MANIFEST), 'utf8'))
     : []),
 ]
+// And the other way round: every kept file under `/assets/` must be named
+// by every page. The worker checks exactly this when it installs, in the
+// browser, and fails without it. A build that could not pass that check
+// must fail here, where someone will see it (`assetsNotNamedBy` in
+// src/worker/kept.ts).
+const unnamed = documents.flatMap(({ page, html }) =>
+  assetsNotNamedBy(kept, html).map(
+    file =>
+      `${file} is kept and ${page} does not name it, so the worker's install would fail in every browser`,
+  ),
+)
 // Every page names the stylesheet and the script, so a `Set` first: each
 // problem is then reported once.
-const problems = problemsWith(kept, built, [...new Set(references)])
+const problems = [
+  ...problemsWith(kept, built, [...new Set(references)]),
+  ...unnamed,
+]
 
 if (problems.length > 0) {
   throw new Error(

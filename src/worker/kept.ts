@@ -218,6 +218,34 @@ export const manifestReferencesOf = (text: string): ReadonlyArray<string> => {
   ].filter(isString)
 }
 
+// The kept files under `/assets/` that a page's HTML does not name.
+//
+// A file under `/assets/` has a hash of its contents in its name, so its
+// name changes with the build, and a page that names it is tied to that
+// build. This is the one rule for "this page and these files are from
+// the same build", and it is asked in two places:
+//
+//   - in the browser, when the worker installs (`fill` in work.ts). A
+//     deploy can land between two of the install's requests, and the
+//     pages then name another build's script. The install fails on that.
+//   - in the build step (scripts/offline.ts), on the pages the build
+//     wrote. There it catches something else: a file under `/assets/`
+//     that no page names at all, such as a font that only the stylesheet
+//     names. The install's check would fail on that in every browser,
+//     every time, with nothing to show for it but a site that does not
+//     work offline. So the build fails first, and says why.
+//
+// Whoever adds such a file has to decide what this rule should then say.
+//
+// The search is plain text, `includes`, and not `referencesOf` above: a
+// name with a hash in it does not turn up in a page by accident.
+/** The kept files under `/assets/` that a page's HTML does not name. */
+export const assetsNotNamedBy = (
+  kept: Kept,
+  html: string,
+): ReadonlyArray<string> =>
+  kept.files.filter(file => file.startsWith('/assets/') && !html.includes(file))
+
 // What is wrong with a list, as sentences, or an empty list when nothing
 // is. The build step fails on any of them, so that a worker is never
 // shipped that would fail to install or leave a page without something it

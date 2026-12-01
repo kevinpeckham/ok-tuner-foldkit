@@ -32,6 +32,7 @@ import {
   NOT_FOUND_PAGE,
   WORKER_PATH,
   addressesOf,
+  assetsNotNamedBy,
   cacheNameOf,
   isOurCache,
   keptOf,
@@ -231,6 +232,49 @@ describe('the real site against the list', () => {
     expect(
       problemsWith(kept, builtFiles, manifestReferencesOf(manifestText)),
     ).toEqual([])
+  })
+
+  // The other direction: every kept file under `/assets/` is named by
+  // every page. The worker's install checks exactly this in the browser
+  // and fails without it (`fill` in work.ts).
+  test.each([...pagePaths, NOT_FOUND_PATH])(
+    '%s names every kept file under /assets/',
+    async path => {
+      expect(assetsNotNamedBy(kept, await documentAt(path))).toEqual([])
+    },
+  )
+})
+
+describe('assetsNotNamedBy', () => {
+  // What this is for. Say a font is added, and the stylesheet names it.
+  // The build puts it under `/assets/`, so it is kept, but no page's HTML
+  // names it. The install would then fail in every browser, and nothing
+  // would say so: the site would only stop working offline. The build
+  // step fails on this list instead (scripts/offline.ts).
+  test('names a kept file under /assets/ that the page does not name', async () => {
+    const font = '/assets/mono-TESTHASH.woff2'
+    const withFont = keptOf([...builtFiles, font])
+
+    expect(assetsNotNamedBy(withFont, await documentAt('/'))).toEqual([font])
+  })
+
+  test('names the script of a build the page is not from', async () => {
+    const other = keptOf(
+      builtFiles.map(file =>
+        file === SCRIPT ? '/assets/app-NEXTHASH.js' : file,
+      ),
+    )
+
+    expect(assetsNotNamedBy(other, await documentAt('/'))).toEqual([
+      '/assets/app-NEXTHASH.js',
+    ])
+  })
+
+  // An icon is kept and has a fixed name. Whether a page names it is the
+  // page's business: only the files whose names change with the build tie
+  // a page to a build.
+  test('leaves out a kept file that is not under /assets/', () => {
+    expect(assetsNotNamedBy(kept, `${SCRIPT} ${STYLESHEET}`)).toEqual([])
   })
 })
 

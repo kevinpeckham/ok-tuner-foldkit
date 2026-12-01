@@ -24,7 +24,7 @@
 //
 // Background: docs/superpowers/specs/2026-11-26-offline-design.md.
 import { type Decision } from './decide'
-import { type Kept, cacheNameOf, isOurCache } from './kept'
+import { type Kept, assetsNotNamedBy, cacheNameOf, isOurCache } from './kept'
 
 // WHAT IS HANDED IN
 
@@ -126,7 +126,9 @@ export const requestsFor = (
 // come from the newer build and name that build's script, while this
 // worker's list has the older one. Offline, such a page would open and
 // never start, because the script it names is not kept. So every kept
-// page must name every kept file under `/assets/`.
+// page must name every kept file under `/assets/`. The rule itself is
+// `assetsNotNamedBy` in kept.ts, which the build step asks too, so that a
+// build whose own pages would fail it here is never shipped.
 const fill = async (cache: KeptCache, kept: Kept): Promise<void> => {
   await cache.addAll(
     requestsFor(kept).map(
@@ -134,15 +136,14 @@ const fill = async (cache: KeptCache, kept: Kept): Promise<void> => {
     ),
   )
 
-  const hashedFiles = kept.files.filter(file => file.startsWith('/assets/'))
   const mismatches = await Promise.all(
     [...kept.pages, kept.notFoundPage].map(async page => {
       const response = await cache.match(page, BY_ADDRESS_ALONE)
       const html = response === undefined ? '' : await response.text()
 
-      return hashedFiles
-        .filter(file => !html.includes(file))
-        .map(file => `${page} does not name ${file}`)
+      return assetsNotNamedBy(kept, html).map(
+        file => `${page} does not name ${file}`,
+      )
     }),
   )
 
