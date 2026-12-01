@@ -8,6 +8,69 @@ Sections: [Why it is built this way](#why-it-is-built-this-way) · [Foldkit and 
 
 ## Why it is built this way
 
+### What is still untried on a real phone (2026-12-01, home screen)
+
+Version 0.15.0 made the site installable and added the "Add to Home Screen" control, and nobody held a phone: everything was checked in headless Chrome, which is desktop Chrome made to look like a Pixel or an iPhone. It has no home screen, no install dialog and no Safari. A person should check these, in this order, on the live site.
+
+**On an Android phone, in Chrome:**
+
+1. **Does the control appear, and when?** Open `https://www.oktuner.com/`, tap the page once, and wait. Chrome's documentation says it makes its offer after a tap and 30 seconds on the page, at any time, so on a first visit expect "Add to Home Screen" to arrive beside "Instructions" about half a minute in, and at once on a later visit. Nothing under it should move. If it never comes, open Chrome's menu: "Add to Home screen" or "Install app" there means Chrome finds the site installable and only our control is at fault.
+2. **Does Chrome show a banner of its own?** It should not: no bar at the foot of the page offering to add OK Tuner.
+3. **Press the control.** Expected: Chrome's install dialog, with the name "OK Tuner" and the tuning-fork icon. Dismiss it first. The control should go and come back within a moment. Press again and accept.
+4. **The tile.** The icon is the yellow fork on navy, filling whatever shape the phone uses (circle, squircle), with no white ring round it and the fork not cut. The name under it is "OK Tuner".
+5. **Open it from the tile.** Expected: a window with no address bar, the tuner at once, a dark status bar that matches the page, and a dark screen with the icon while it opens. There should be no "Add to Home Screen" control inside it.
+6. **The microphone inside the installed app.** Press On / Off. Does Android ask for the microphone, and does the tuner then hear a string? Close the app fully, open it again and press On / Off: does it ask again?
+7. **A link out.** Tap "GitHub" in the footer. Expected: the page opens over the app in a Chrome tab with a way back, not inside the app's own window with no way back.
+8. **Back in Chrome,** on `www.oktuner.com` with the app installed: the control should not be offered.
+9. **Samsung Internet and Edge,** if to hand: the same first three steps. **Firefox:** no control at all is the expected result, and its own menu has "Add to Home screen".
+
+**On an iPhone, in Safari:**
+
+1. **Does the control appear?** At once, beside "Instructions".
+2. **Press it.** Expected: a note above the control with three steps and a Close button, nothing under it moving. Tap Close, then open it again and tap outside it: both should close it.
+3. **Follow the steps.** Are they true for this iPhone? Is Share where step 1 says (on screen, or in the menu beside the address), and is "Add to Home Screen" in the list after scrolling? Is the last button really called "Add"? On iOS 26 there is an "Open as Web App" switch on that sheet: it should be on by itself.
+4. **The name offered** on that sheet should be "OK Tuner", not the long page title.
+5. **The tile.** The yellow fork on navy with iOS's rounded corners, no black or white edge.
+6. **Open it from the tile.** Expected: no Safari bars. Look at the strip behind the clock: is it dark like the page, with a clock that can be read? If it is white with the page dark below, add `<meta name="apple-mobile-web-app-status-bar-style" content="black">` to `DOCUMENT_HEAD`, which was left out because Apple's own page says it does nothing without a tag that is deprecated. There should be no "Add to Home Screen" control inside the app.
+7. **The microphone inside the installed app.** Press On / Off. Does iOS ask, and does the tuner hear a string? **Close the app, open it again and press On / Off: does iOS ask for the microphone again every time?** Safari remembers the answer for a site, and a home-screen app is known to keep its own storage apart from Safari's. Whether it keeps the microphone's answer was not found in any source.
+8. **What was saved.** A tuning chosen in Safari before installing will not be chosen in the app: the app's storage is its own (web.dev, "Learn PWA: Detection"). Check that choosing one in the app is remembered there.
+9. **A link out.** Tap "GitHub" in the footer. Expected: a sheet over the app with a Done button.
+10. **Chrome on the iPhone:** the control and the note are the same, and Share is in the address bar. Check that "Add to Home Screen" is in Chrome's list.
+11. **An iPad,** in Safari with its default setting (it asks for the desktop site): the control should still appear. That rests on the iPad reporting touch points where a Mac reports none, read from WebKit's source and not seen.
+12. **VoiceOver:** the control should be read "Add to Home Screen, button, collapsed", and opening it should move VoiceOver into the note and read its heading.
+
+**On a desktop, in Chrome:** no control on the page, and Chrome's own install icon still in the address bar. The page cancels Chrome's install event on every device, and the sources say that only stops the banner on a phone.
+
+- **Where.** `docs/superpowers/specs/2026-11-26-add-to-home-screen-design.md` has the sources. The browser check is `add-to-home-screen.ts` in the session's smoke folder ("Chrome's own verdict on the manifest", under Testing).
+
+### The site can be installed, and one control offers it where it can (2026-12-01, home screen)
+
+- **What was asked.** "A button for mobile users that would add an app tile to their home screen" (Kevin, 2026-11-30). Version 0.15.0.
+- **Two halves.** The site is made installable by files: `public/manifest.webmanifest`, three icons, three tags in the head. That alone puts "Add to Home screen" in Chrome's menu on Android and makes an iPhone open the tile as an app. The control on the page is the second half, and only a pointer to the first.
+- **Three browsers, three answers.** Chrome, Edge and Samsung Internet on Android fire `beforeinstallprompt` and let the page show the install prompt from its own button. On an iPhone or iPad no page can start it, in any browser: the person uses the Share menu, so the control opens a note that says how. Everywhere else, Firefox on Android included, there is nothing a page can do, and no control.
+- **No service worker was needed.** Chrome dropped the requirement in version 108 on Android and 112 on desktop. Chrome 150 here reports no installability errors for the build and fires the event with none registered.
+- **The states.** `InstallOffer` in `src/install.ts`: `Unavailable`, `Promptable`, `Prompting`, `Explainable`. The first Model says `Unavailable`, so the page the build writes has no control and no browser ever shows one and takes it away.
+- **One Command decides.** `DetectInstallOffer` reads the device (user agent, touch points, the two signs of running from the home screen, the pointer) and whether an install event is held, and one pure function, `installOfferOf`, turns those into a state. It runs at start-up, when the event arrives, and after a prompt is answered. So the rule "phones and tablets only" is in one function with a test per case, and the order in which things arrive does not matter.
+- **Phones and tablets only** means the main pointer is coarse (`pointer: coarse`), not that the screen is small or touch exists: a laptop with a touch screen has a mouse for its main pointer.
+- **After an answer the control goes, whatever the answer.** Chrome accepts `prompt()` once per event. After a dismissal it fires a new event, usually at once, and the control comes back. Nothing remembers a "no".
+- **An iPad that says it is a Mac** is told apart by its touch points: more than one with "Macintosh" in the user agent. WebKit reports five on iOS and iPadOS and none on a Mac. `navigator.standalone` would not do: WebKit has it on every Apple platform.
+- **Where it sits.** On the line of the "Instructions" link, to its right, in a row that is already a line tall. Measured in headless Chrome at 412, 390 and 320 px: the footer and the page's height are the same to a hundredth of a pixel before and after it appears. The row itself is now a `<div>` after the paragraph, not a `<span>` inside it: the footer is where it was on `main` at 320, 375, 768 and 1280 px.
+- **It is a button that looks like a link,** because it does something and sits among links. On an iPhone it says whether its note is open (`aria-expanded`).
+- **Chrome's own banner is stopped on every device,** by cancelling the event, because the listener cannot know the pointer and both sources recommend it for a page with its own control.
+- **The note's words** name no button but Share: "Tap Share in your browser. If you see no Share button, look in the menu beside the address." In Safari's compact layout the Share button is inside another button, which Apple's guide calls "More" for iOS 26 and "Page Menu" for iOS 27, with a different picture. The first draft said "the More button (three dots)", from the iOS 26 page, and was already out of date. In the other two layouts Share is on screen.
+- **What it does not do.** No analytics event, nothing new leaves the browser, and the Privacy page is unchanged. No offline use: that is the next change (`docs/backlog.md`).
+- **Where.** `src/install.ts`; `DetectInstallOffer`, `ShowInstallPrompt` and the ADD TO HOME SCREEN handlers in `src/main.ts`; `installControlView` in `src/view.ts`; the design is `docs/superpowers/specs/2026-11-26-add-to-home-screen-design.md`.
+
+### The install event is kept by the runtime, not in the Model and not in a module (2026-12-01, home screen)
+
+- **The problem.** The browser's install event must be kept from the moment it fires until the person presses the control, and `prompt()` must be called on that very object. It cannot be in the Model, which is a Schema of plain data.
+- **The plan was a module variable,** as `src/microphone.ts` keeps its open streams. Foldkit's lint refused it: `foldkit/no-module-level-mutable-state`, "Move the data into the Model, or scope a live handle to a lifecycle primitive". (The microphone's set passes because it is a `const` holding a `Set`, which the rule does not look inside.)
+- **What was done.** A service, `InstallPrompts`, with three functions (`hold`, `take`, `isHeld`) over one `MutableRef`, and a Layer that builds it. `src/entry.ts` gives the Layer to the runtime as `resources`. The Subscription that hears the event asks for the service and writes to it, and the two Commands ask for it and read. Each run of the app has its own, and so has each test.
+- **Why not a ManagedResource.** A managed resource is opened and closed by the Model. The app cannot open this: the browser hands it over when it likes, or never, and it is spent by one use, not released. `acquire` would be "wait for an event that may never come".
+- **What it costs.** `InstallPrompts` appears in the types: `init`'s, `update`'s return type and the subscriptions' (`AppServices` in `src/main.ts`). That is also the gain: leave `resources` out of `src/entry.ts` and it does not compile.
+- **It is still state outside the Model,** the second piece after the microphone's streams. `update` and the view cannot reach it: they are not Effects and cannot ask for a service.
+- **Where.** THE HELD EVENT in `src/install.ts`; `resources` in `src/entry.ts`.
+
 ### The waiting line and the failure line are on the tuner's screen (2026-11-30, look)
 
 - **What changed (0.14.0).** "Waiting for the microphone…" and the sentence that says why the microphone could not be opened are drawn on the dark screen, where the note and the detail line go. From 0.7.2 they had a block of their own by the On / Off button, with its room always kept ("A line that comes and goes must have its room kept", below).
@@ -392,6 +455,35 @@ Version 0.8.0 made the tuner usable without sight, and nobody listened to it: no
 
 ## Foldkit and Effect
 
+### `portal: false` keeps a Popover's panel where it is drawn (2026-12-01, Foldkit)
+
+- **What the settings menu taught.** An open Popover moves its panel to the start of `<body>`. Tab then goes by the document and lands at the top of the page ("Tab in the settings menu went to the far end of the page", below), and the open panel is outside every landmark, which is axe-core's one finding on the site.
+- **The option.** `anchor: { ..., portal: false }` (`AnchorConfig` in `repos/foldkit/packages/ui/src/anchor/anchor.ts`). `anchorSetup` then skips `portalToContainingRoot`, and the panel stays a sibling of its button. Floating UI still places it, flips it and keeps it inside the window.
+- **What it gave the note under the tuner.** Seen in headless Chrome: Tab goes control, note, Close, then the first footer link, with the note closing as focus leaves it (the Popover's own `BlurredPanel`), and Shift+Tab from the note goes back to the control. No handler of ours. axe-core reports no violation with the note open.
+- **When it would not do.** If an ancestor clips (`overflow: hidden`) or makes a stacking context, which is what the portal is for. Nothing round that row does either. The settings menu sits inside the pedal, a positioned `<section>`, and was not changed.
+- **The backdrop is still moved,** by its own Mount (`PortalPopoverBackdrop`), which has no such option. It is an empty layer, and axe-core does not count it.
+- **Where.** `installNoteView` in `src/view.ts`; "the open note stays in the page, after its button" in `src/scene.test.ts`.
+
+### A shared live object goes in `resources`, and its type goes everywhere (2026-12-01, Foldkit)
+
+- **The pattern.** `class InstallPrompts extends Context.Service<InstallPrompts, InstallPromptStore>()('InstallPrompts') {}` names the service, `Layer.sync(InstallPrompts, make)` is its recipe, and `Runtime.makeApplication({ resources: layer })` has the runtime build it once and provide it to every Command and Subscription. Foldkit's guide is `repos/foldkit/packages/website/src/page/core/resources.md`.
+- **A Command that asks for it** is written as usual: its `execute` is an Effect that does `yield* InstallPrompts`. The requirement then shows in three types, each of which had to be widened by hand: `Runtime.RoutingApplicationInit<Model, Message, void, InstallPrompts>` for `init` (the third argument is the Flags), `Update.Return<Model, Message, MicrophoneService | InstallPrompts>` for `update`, and the third argument of `Subscription.make`.
+- **A stream that asks for it** is built in two steps: `Stream.unwrap(Effect.gen(function* () { const prompts = yield* InstallPrompts; return Dom.streamFromEvent...({ ... }) }))`.
+- **The build needs nothing.** `Server.renderToString` runs no Command, so `src/entry.server.ts` is unchanged, although `init` returns a Command that needs the service.
+- **In a test** the Layer is provided to the one Effect that is run (`withStore` in `src/install.test.ts`), which makes a fresh store per test. A runtime started in a test takes `resources` like the real one (`src/app.runtime.test.ts`).
+- **Synchronous state inside a service** is a `MutableRef` (`make`, `get`, `set`, `getAndSet`). An event listener cannot wait for an Effect.
+- **Where.** `src/install.ts`, `src/entry.ts`.
+
+### A browser event that TypeScript does not know, caught inside its own dispatch (2026-12-01, Foldkit)
+
+- **The types.** `Dom.streamFromEvent({ target: window, type: 'beforeinstallprompt', ... })` does not compile: the event is Chromium's, not a standard, and `WindowEventMap` has no such name. Foldkit's answer is `Dom.TypedEventTarget<{ beforeinstallprompt: InstallPromptEvent; appinstalled: Event }>`: any event target can be given the annotation, and the helpers then go by it.
+- **The target is a function.** `src/main.ts` is loaded by the build, in Node, where `window` does not exist. A stream is built when the module loads, so `target: window` would throw there. The helpers take `target: () => window` and read it when the stream starts.
+- **Cancelling.** `event.preventDefault()` has to run inside the browser's dispatch. A later step of a stream runs after it, and Foldkit's lint refuses one there (`foldkit/no-prevent-default-in-stream-operator`). `Dom.streamFromEventFilterMapPreventDefault` calls it for every event the function returns `Option.some` for, before the listener returns.
+- **Keeping the event** has the same deadline, so the function that maps the event also stores it. That is a side effect in a function that should have none, marked with a NOTE.
+- **The listener is in place in time.** The runtime starts every Subscription during boot, before it runs the Commands `init` returned (`repos/foldkit/packages/foldkit/src/runtime/runtime.ts`). In headless Chrome with a real profile, Chrome's own event came 131 ms after the page began and was caught.
+- **A Subscription with no dependencies** is `Subscription.persistentEntry(stream)`: no change of Model restarts it.
+- **Where.** `installEvents` in `src/install.ts`; THE INSTALL EVENTS in `src/main.ts`.
+
 ### A Listbox cannot be asked to cover its button (2026-11-30, Foldkit)
 
 - **What was wanted.** An open tuning list that uses the whole height of the window when it has to, overlapping the picker's button, so that eleven tunings show where there is too little room above and below.
@@ -637,6 +729,36 @@ Version 0.8.0 made the tuner usable without sight, and nobody listened to it: no
 - **How it was checked.** The comments were added without touching code: each file, with comments stripped, was compared before and after.
 
 ## Testing
+
+### Chrome's own verdict on the manifest, and a real install event with no window (2026-12-01, tests)
+
+- **The question.** Is the site installable, by the browser's own judgment and not by a checklist?
+- **How.** Over the DevTools protocol, through Playwright's `context.newCDPSession(page)`: `Page.getAppManifest` gives the manifest as Chrome read it and a list of parse errors, and `Page.getInstallabilityErrors` gives what stands in the way of installing.
+- **An ordinary Playwright context always fails it.** Chrome treats `browser.newContext()` as an incognito window and answers `in-incognito`, whatever the site. The check has to run in `chromium.launchPersistentContext(folder, ...)`, a browser with a profile on disk.
+- **What Chrome 150 said of the build,** served on `http://localhost:5296` with the site's headers: manifest errors `[]`, installability errors `[]`. No service worker is registered.
+- **It can fail.** With `display: browser` it answered `manifest-display-not-supported`, with no name `manifest-missing-name-or-short-name`, with no icons `manifest-missing-suitable-icon` and `no-acceptable-icon`, and with icons that 404 `no-acceptable-icon`. With the 512 px icon taken out it still answered `[]`: this Chrome asks for one icon of 144 px or more, less than its documentation says.
+- **The content type does not matter to Chrome.** The same manifest served as `application/json`, `application/octet-stream` and `text/plain`, with `X-Content-Type-Options: nosniff`, was read without complaint.
+- **A real event.** In that browser, with a Pixel's size and touch, Chrome fired `beforeinstallprompt` itself 131 ms after the page began, the app's Subscription caught and cancelled it (Chrome logs "Banner not shown: beforeinstallpromptevent.preventDefault() called"), and the control appeared. This is desktop Chrome's engine: Chrome on Android waits for a tap and 30 seconds.
+- **The real prompt cannot be opened.** Headless Chrome has no window for it: `prompt()` was called and never settled, and the control stayed disabled. So a press is checked with a synthetic event whose `prompt()` and `userChoice` the script controls.
+- **Playwright's phones** (`devices['Pixel 7']`, `devices['iPhone 13']`) are Chrome with the phone's user agent, size and touch. `pointer: coarse` is true and `navigator.maxTouchPoints` is 1, not the 5 a real phone reports, so the iPad that calls itself a Mac cannot be made here. `navigator.standalone` is added with an init script.
+- **The script.** `add-to-home-screen.ts <base>` in the session's smoke folder: a desktop, an Android phone, an iPhone, an iPhone from the home screen, 320 px, the manifest, and axe-core with the note open. It prints PASS or FAIL per check, refuses every request to Sentry and to Vercel's analytics addresses, and opens no microphone.
+- **Where.** The design, "Checking it".
+
+### Vitest gives an empty string for a stylesheet imported as text (2026-12-01, tests)
+
+- **Symptom.** `import styles from './styles.css?raw'` was `''` in a test, with no error.
+- **Cause.** Vitest replaces every stylesheet a test imports with nothing, to save the work, and its test for "a stylesheet" is the file name (`\.css` followed by the end or a `?`), so `?raw` is caught too (`CSSEnablerPlugin` in `node_modules/vitest/dist/chunks/`).
+- **Fix.** `css: { include: [/\/src\/styles\.css\?raw$/] }` in `vitest.config.ts` lets that one import through. Nothing is compiled: `?raw` is the file's text.
+- **Why it was wanted.** The manifest and the `theme-color` tag hold the page's ground as a hex colour, and the stylesheet holds it as `oklch()`. `src/site.test.ts` reads the stylesheet, converts, and compares.
+- **Where.** `vitest.config.ts`; "and that colour is the stylesheet's, converted from oklch" in `src/site.test.ts`.
+
+### A picture can be held to the code too: its size is in its first bytes (2026-12-01, tests)
+
+- **What was wanted.** A test that the icons the manifest lists are files in `public/`, of the sizes it claims, with no file system: the tests have no Node types ("There are no Node types", below).
+- **How.** `import.meta.glob('../public/*.png', { eager: true, query: '?inline', import: 'default' })` gives every PNG in the folder as a `data:` address. Decoded with `atob`, bytes 16 to 23 are the width and the height and byte 25 is the colour type: 6 has transparency, 2 has none.
+- **What it catches.** An icon renamed or resized without the manifest, and a maskable icon saved with transparent corners.
+- **The manifest itself** is imported with `?raw` and decoded with a Schema that refuses members it does not list, so a member added to the file has to be given a test.
+- **Where.** "manifest.webmanifest" in `src/site.test.ts`.
 
 ### In a Scene, text is found on every element round it, and `within` looks in the first parent only (2026-11-30, tests)
 
@@ -1033,6 +1155,22 @@ Version 0.8.0 made the tuner usable without sight, and nobody listened to it: no
 
 ## The page and its assets
 
+### Two kinds of icon for a home screen, drawn by Chrome from the command line (2026-12-01, icons)
+
+- **`any` and `maskable`.** The manifest's 192 and 512 px icons are the favicon as it is: the fork on a navy disc, corners transparent. Android cuts a tile's icon to a shape of its own and, given only that, would shrink it onto a white ground. So there is a third, `purpose: maskable`: a full navy square with the fork at 78% of its size, so that everything is inside the safe zone, a circle with a radius of 40% of the width. Measured on the file: the farthest yellow pixel is 33% from the centre. At full size it is 43%, which is why the favicon itself does not qualify.
+- **How they are drawn.** `bun run icons` (`scripts/icons.ts`) starts `google-chrome --headless --screenshot` on a page that shows the SVG as an image, once per icon. `--default-background-color=00000000` is what keeps the corners transparent, and `--window-size` is the picture's size. No package is needed, only Chrome. The script reads each file back and fails if its size or its transparency is not what was asked.
+- **Looked at.** On a checked ground, whole, and cut to a circle, a squircle and the safe zone alone.
+- **iOS uses none of them.** It takes `apple-touch-icon.png`, which the head links and which iOS prefers to the manifest's icons.
+- **Where.** `scripts/icons.ts`, `public/manifest.webmanifest`.
+
+### The page's ground is #000416, and the favicon's navy is another colour (2026-12-01, home screen)
+
+- **Why a hex was needed.** A manifest and a `theme-color` tag cannot read the stylesheet, where the ground is `--color-oxford-dark: oklch(0.115 0.048 259.91)`.
+- **The conversion,** by the matrices of CSS Color 4 (OKLCH to OKLab, to linear sRGB, then the sRGB curve): red -0.08, green 3.88, blue 22.42 out of 255. Red is a hair outside sRGB and is clipped to 0. `#000416`. Chrome agrees: a canvas filled with the `oklch()` value reads back 0, 4, 22.
+- **The favicon's disc is `#01061c`,** a shade lighter, and so is the ground of `apple-touch-icon.png` and of the maskable icon. The two navies meet nowhere on a screen, so neither was changed.
+- **Held together.** `THEME_COLOR` in `src/site.ts` is the one hex. `src/site.test.ts` converts the stylesheet's value and compares, and holds the manifest's two colours and the head's tag to the constant.
+- **Where.** `src/site.ts`, `src/entry.server.ts`, `public/manifest.webmanifest`.
+
 ### A page as wide as the screen is wider than the window (2026-11-30, layout)
 
 - **Symptom.** With `w-screen overflow-x-scroll` on the page's outer element, the page scrolled sideways by 15 pixels and had a second scrollbar along its bottom edge. Only where scrollbars take up room: Windows, and most Linux desktops. On a Mac or a phone, where they float over the page, nothing showed, which is how it passed a look in the browser.
@@ -1088,6 +1226,15 @@ Version 0.8.0 made the tuner usable without sight, and nobody listened to it: no
 - **What happens.** `.oxlintrc.json`, `.oxlintrc.effect.json` and `tsconfig.json` have `//` comments. oxlint 1.85.0, `tsc` 7 and oxfmt all accept them, and the lint rules were probed afterwards and still fire. A tool that reads these files as strict JSON would not; an editor without the oxc extension may underline them.
 
 ## Vercel and domains
+
+### The manifest's content type is set by a rule, and a preview cannot be installed (2026-12-01, Vercel)
+
+- **The type.** The specification registers `.webmanifest` and `application/manifest+json`. Vercel's documentation does not say what type it gives that extension, so `vercel.json` has a rule for `/manifest.webmanifest` alone that sets `Content-Type`. Chrome reads a manifest of any type ("Chrome's own verdict on the manifest", under Testing), so the rule is for the browsers that were not tried.
+- **Not yet seen on Vercel.** That a `headers` rule can replace a static file's `Content-Type` is taken from the documentation's description of the rule, not from a response. After the first deploy, `add-to-home-screen.ts https://www.oktuner.com` prints the type the live site sends.
+- **The local server** (Bun's, in the session's smoke folder) sends `application/manifest+json` for the extension by itself.
+- **Caching.** The manifest and the icons have fixed names, so they are not under `/assets/` and get Vercel's default: checked with the server on every visit. A test holds that.
+- **A preview.** Previews are behind Vercel's sign-in ("Previews are behind Vercel's sign-in", below), and a browser fetches a manifest without cookies unless the link says `crossorigin="use-credentials"` (MDN). So on a preview the manifest request should be answered with the sign-in page, Chrome should log a manifest error, and the site should not be installable there. Read from the two facts, not seen. Production has no sign-in.
+- **Where.** `vercel.json`; "is served with the media type registered for a manifest" in `src/site.test.ts`.
 
 ### What the Speed Insights script does, read from the script (2026-11-29, Vercel)
 

@@ -126,13 +126,17 @@ import { Listbox, Popover } from '@foldkit/ui'
 
 // The announcer is the part of the `Listening` state that holds what a
 // screen reader is told. A tuner starts with the silent one.
+// What the "Add to Home Screen" control can offer: a field of the Model.
+import { InstallOffer } from './install'
 import { type Announcement, SILENT_ANNOUNCER } from './intonation'
 import {
   AttachA4SelectOnFocus,
+  DetectInstallOffer,
   Message,
   type Model,
   ReportProblem,
   SavePreferences,
+  ShowInstallPrompt,
   TunerState,
   WaitBeforeSlowStartHint,
   init,
@@ -2809,5 +2813,407 @@ describe('controls', () => {
       ]),
       settingsMenuGone(),
     )
+  })
+})
+
+// ADD TO HOME SCREEN
+//
+// The control under the tuner that puts the site on a phone's home screen.
+// The Model says what it can do (`InstallOffer` in src/install.ts), and the
+// view draws one of three things from that: nothing, a button that shows
+// the browser's install prompt, or a button that opens a note with the
+// steps for an iPhone.
+//
+// A scene has no phone, no browser event and no prompt. It starts from a
+// Model in each state, as `update` would have left it, and looks at what
+// is drawn and what a press sends. That the states are reached is
+// `story.test.ts`'s business, and that a real event leads to a real
+// `prompt()` is `app.runtime.test.ts`'s.
+describe('add to home screen', () => {
+  const offering = (installOffer: InstallOffer, from: Model = offModel) =>
+    modifyFields(from, { installOffer: () => installOffer })
+
+  // The control is found the way a screen reader names it: a button whose
+  // name is the words on it.
+  const control = role('button', { name: 'Add to Home Screen' })
+  const instructions = role('link', { name: 'Instructions' })
+  // The row the two share, marked by the view for this.
+  const linksRow = selector('[data-tuner-links]')
+  // The note: a dialog with the control's name. It is not modal: the page
+  // behind it can still be read.
+  const note = role('dialog', { name: 'Add to Home Screen' })
+  const closeButton = role('button', { name: 'Close' })
+  // The steps in the note. A space in a selector means "somewhere inside".
+  const steps = all.selector('[role="dialog"] ol li')
+
+  // The two Mounts of the open note, both the Popover's own. One places
+  // the panel against its button and then moves the focus into it, and the
+  // other moves the backdrop, the layer that a tap outside the note lands
+  // on. A scene resolves them and does not run them (MOUNTS, above).
+  const acknowledgeNote = [
+    Mount.resolve(
+      Popover.AnchorPopover,
+      Popover.Message.CompletedAnchorPopover(),
+    ),
+    Mount.resolve(
+      Popover.PortalPopoverBackdrop,
+      Popover.Message.CompletedPortalPopoverBackdrop(),
+    ),
+  ]
+  const noteGone = () =>
+    Mount.expectEnded(Popover.AnchorPopover, Popover.PortalPopoverBackdrop)
+  // Closing the note returns the Popover's one Command, which hands the
+  // focus back to the control.
+  const focusReturned = Command.resolveAllExact([
+    Popover.FocusButton,
+    Popover.Message.CompletedFocusButton(),
+  ])
+
+  describe('when there is nothing to offer', () => {
+    // The page as the build writes it and as every browser first shows
+    // it. The build has no device to ask, so the first Model offers
+    // nothing, and no browser ever shows a control it then has to take
+    // away.
+    test('the first Model draws no control', () => {
+      scene(
+        { update, view },
+        given(firstModel),
+        expect(instructions).toExist(),
+        expect(control).toBeAbsent(),
+        expect(note).toBeAbsent(),
+      )
+    })
+
+    // A desktop, Firefox on Android, and a page already running from the
+    // home screen: the app is running and the answer is still "nothing".
+    test.each([
+      ['off', offModel],
+      ['listening', listening()],
+      ['failed', failedModel],
+    ])('%s: no control', (_name, start) => {
+      scene(
+        { update, view },
+        given(offering(InstallOffer.Unavailable(), start)),
+        expect(instructions).toExist(),
+        expect(control).toBeAbsent(),
+      )
+    })
+  })
+
+  describe('when the browser’s prompt can be shown', () => {
+    const promptable = offering(InstallOffer.Promptable())
+
+    // A button, because it does something, with the look of the link
+    // beside it. `toBeEnabled` also says it has a click handler.
+    test('the control is a button named by its words, on the row of the Instructions link', () => {
+      scene(
+        { update, view },
+        given(promptable),
+        expect(control).toExist(),
+        expect(control).toBeEnabled(),
+        expect(control).toHaveAttr('type', 'button'),
+        expect(control).toHaveClass('underline'),
+        expect(within(linksRow, instructions)).toExist(),
+        expect(within(linksRow, control)).toExist(),
+        // It opens nothing of the page's own: the browser draws the prompt.
+        expect(control).not.toHaveAttr('aria-expanded'),
+        expect(note).toBeAbsent(),
+      )
+    })
+
+    // The press, through to the answer. `Command.expectExact` pins that
+    // the press returns the one Command that shows the prompt. While the
+    // prompt is open the control stays where it is, disabled, so a second
+    // press sends nothing: Scene's `click` would refuse it, as a browser
+    // would. After the answer the control goes, and the look at the device
+    // that follows finds nothing more to offer.
+    test('pressing it asks for the prompt, and it goes once the prompt is answered', () => {
+      scene(
+        { update, view },
+        given(promptable),
+        click(control),
+        Command.expectExact(ShowInstallPrompt()),
+        expect(control).toBeDisabled(),
+        expect(control).toHaveAttr('aria-disabled', 'true'),
+        Command.resolve(
+          ShowInstallPrompt,
+          Message.CompletedShowInstallPrompt({ outcome: 'Dismissed' }),
+        ),
+        expect(control).toBeAbsent(),
+        Command.resolve(
+          DetectInstallOffer,
+          Message.CompletedDetectInstallOffer({
+            offer: InstallOffer.Unavailable(),
+          }),
+        ),
+        expect(control).toBeAbsent(),
+        // The link beside it has not gone anywhere.
+        expect(instructions).toExist(),
+      )
+    })
+
+    // After a dismissal Chrome fires its event again, and the look that
+    // follows the answer finds it: the control is back and can be pressed.
+    test('dismissed, with a new offer from the browser: it comes back enabled', () => {
+      scene(
+        { update, view },
+        given(promptable),
+        click(control),
+        Command.resolveAllExact(
+          [
+            ShowInstallPrompt,
+            Message.CompletedShowInstallPrompt({ outcome: 'Dismissed' }),
+          ],
+          [
+            DetectInstallOffer,
+            Message.CompletedDetectInstallOffer({
+              offer: InstallOffer.Promptable(),
+            }),
+          ],
+        ),
+        expect(control).toBeEnabled(),
+      )
+    })
+
+    // The prompt is open, as a Model: the control is drawn, and disabled.
+    test('while the prompt is open the control is disabled, with the ordinary cursor', () => {
+      scene(
+        { update, view },
+        given(offering(InstallOffer.Prompting())),
+        expect(control).toBeDisabled(),
+        expect(control).toHaveClass('cursor-default'),
+        expect(control).not.toHaveClass('cursor-pointer'),
+      )
+    })
+
+    // It works whatever the tuner is doing, and pressing it leaves the
+    // tuner alone: listening goes on.
+    test('listening: pressing it leaves the tuner on', () => {
+      scene(
+        { update, view },
+        given(offering(InstallOffer.Promptable(), hearing(110, 0))),
+        expect(noteDisplay).toHaveText('A2'),
+        click(control),
+        Command.resolveAllExact(
+          [
+            ShowInstallPrompt,
+            Message.CompletedShowInstallPrompt({ outcome: 'Accepted' }),
+          ],
+          [
+            DetectInstallOffer,
+            Message.CompletedDetectInstallOffer({
+              offer: InstallOffer.Unavailable(),
+            }),
+          ],
+        ),
+        expect(powerButton).toHaveAttr('aria-pressed', 'true'),
+        expect(noteDisplay).toHaveText('A2'),
+      )
+    })
+  })
+
+  describe('when the steps can only be told', () => {
+    const explainable = offering(InstallOffer.Explainable())
+
+    // The same words and the same look, and one difference a screen
+    // reader hears: this button opens something, so it says whether that
+    // is open.
+    test('the control is a button named by its words, closed, on the row of the Instructions link', () => {
+      scene(
+        { update, view },
+        given(explainable),
+        expect(control).toExist(),
+        expect(control).toBeEnabled(),
+        expect(control).toHaveAttr('type', 'button'),
+        expect(control).toHaveAttr('aria-expanded', 'false'),
+        expect(control).toHaveClass('underline'),
+        expect(within(linksRow, instructions)).toExist(),
+        expect(within(linksRow, control)).toExist(),
+        expect(note).toBeAbsent(),
+      )
+    })
+
+    // Opening it. No Command comes back: the focus is moved by the
+    // panel's Mount, `AnchorPopover`, once it has put the panel in place.
+    // A scene cannot see where the focus goes. It can see what the move
+    // rests on: the Mount is on the page (resolving it would fail
+    // otherwise), and the panel can take focus (`tabindex="0"`, which
+    // Foldkit sets as the DOM property `tabIndex`, the name a scene reads).
+    test('pressing it opens a note with the steps and a Close button', () => {
+      scene(
+        { update, view },
+        given(explainable),
+        click(control),
+        Command.expectNone(),
+        ...acknowledgeNote,
+        expect(control).toHaveAttr('aria-expanded', 'true'),
+        expect(control).toHaveAttr('aria-controls', 'install-note-panel'),
+        expect(note).toExist(),
+        expect(note).toHaveAttr('id', 'install-note-panel'),
+        expect(note).toHaveAttr('tabIndex', '0'),
+        // The steps, in order, as a numbered list.
+        expectAll(steps).toHaveCount(3),
+        expect(nth(steps, 0)).toHaveText(
+          'Tap Share in your browser. If you see no Share button, look in the menu beside the address.',
+        ),
+        expect(nth(steps, 1)).toHaveText(
+          'Scroll down the list and tap Add to Home Screen.',
+        ),
+        expect(nth(steps, 2)).toHaveText('Tap Add.'),
+        // And what to do in a browser whose menu has no such item.
+        expect(
+          within(
+            note,
+            text(
+              'If Add to Home Screen is not in the list, look under Edit Actions at its end, or open this page in Safari.',
+            ),
+          ),
+        ).toExist(),
+        expect(within(note, closeButton)).toBeEnabled(),
+        click(closeButton),
+        focusReturned,
+        noteGone(),
+      )
+    })
+
+    // The Close button, and where the focus is sent. `FocusButton` is the
+    // Popover's Command that focuses its button, here the control: the
+    // `id` it is given is the note's.
+    test('Close closes the note and hands the focus back to the control', () => {
+      scene(
+        { update, view },
+        given(explainable),
+        click(control),
+        ...acknowledgeNote,
+        click(closeButton),
+        Command.expectExact(Popover.FocusButton({ id: 'install-note' })),
+        focusReturned,
+        noteGone(),
+        expect(note).toBeAbsent(),
+        expect(control).toHaveAttr('aria-expanded', 'false'),
+        expect(control).toHaveAttr('id', 'install-note-button'),
+      )
+    })
+
+    // Escape, pressed anywhere in the note: the Popover's own handler on
+    // the panel. `keydown` calls the handler of the element it is given.
+    test('Escape closes the note and hands the focus back to the control', () => {
+      scene(
+        { update, view },
+        given(explainable),
+        click(control),
+        ...acknowledgeNote,
+        keydown(note, 'Escape'),
+        Command.expectExact(Popover.FocusButton({ id: 'install-note' })),
+        focusReturned,
+        noteGone(),
+        expect(note).toBeAbsent(),
+      )
+    })
+
+    // A second press of the control closes it too.
+    test('pressing the control again closes the note', () => {
+      scene(
+        { update, view },
+        given(explainable),
+        click(control),
+        ...acknowledgeNote,
+        click(control),
+        focusReturned,
+        noteGone(),
+        expect(note).toBeAbsent(),
+      )
+    })
+
+    // The note's panel stays where it is drawn, inside the page's
+    // `<main>`, straight after its button. The settings menu's panel is
+    // moved to the start of the document, which is why Tab there needed a
+    // handler of the app's own and why the open menu is outside every
+    // landmark. `portal: false` in the anchor is what keeps this one in
+    // place, and the panel's Mount carries the anchor as its argument, so
+    // a scene can read it.
+    test('the open note stays in the page, after its button', () => {
+      scene(
+        { update, view },
+        given(explainable),
+        click(control),
+        Mount.expectExact(
+          Popover.AnchorPopover({
+            buttonId: 'install-note-button',
+            anchor: {
+              placement: 'top-start',
+              gap: 8,
+              padding: 16,
+              portal: false,
+            },
+            arrowId: 'install-note-arrow',
+          }),
+          Popover.PortalPopoverBackdrop(),
+        ),
+        ...acknowledgeNote,
+        expect(within(selector('main'), note)).toExist(),
+        expect(within(linksRow, note)).toExist(),
+        click(closeButton),
+        focusReturned,
+        noteGone(),
+      )
+    })
+
+    // The tuner goes on as it was while the note is opened and closed.
+    test('listening: opening and closing the note leaves the tuner on', () => {
+      scene(
+        { update, view },
+        given(offering(InstallOffer.Explainable(), hearing(110, 0))),
+        click(control),
+        Command.expectNone(),
+        ...acknowledgeNote,
+        expect(powerButton).toHaveAttr('aria-pressed', 'true'),
+        click(closeButton),
+        focusReturned,
+        noteGone(),
+        expect(powerButton).toHaveAttr('aria-pressed', 'true'),
+        expect(noteDisplay).toHaveText('A2'),
+      )
+    })
+  })
+
+  // The control is on the tuner's page and nowhere else, whatever the
+  // device.
+  describe('on the other pages', () => {
+    const elsewhere = (path: string, installOffer: InstallOffer): Model =>
+      modifyFields(init(urlOf(`http://localhost${path}`)).model, {
+        installOffer: () => installOffer,
+      })
+
+    test.each([
+      ['/how-to', InstallOffer.Promptable()],
+      ['/how-to', InstallOffer.Explainable()],
+      ['/built-with', InstallOffer.Promptable()],
+      ['/privacy', InstallOffer.Explainable()],
+      ['/nope', InstallOffer.Promptable()],
+    ])('%s, with %o on offer: no control', (path, installOffer) => {
+      scene(
+        { update, view },
+        given(elsewhere(path, installOffer)),
+        expect(control).toBeAbsent(),
+      )
+    })
+  })
+
+  // The how-to page says it can be done, in words that hold on both kinds
+  // of phone: it names the control and the browser's own menu, and neither
+  // platform.
+  describe('the how-to page', () => {
+    test('has a tip about the home screen', () => {
+      scene(
+        { update, view },
+        given(init(urlOf('http://localhost/how-to')).model),
+        expect(
+          text(
+            'On a phone or tablet you can add the tuner to your home screen, where it opens like an app: use Add to Home Screen under the tuner if it is there, or look for it in your browser’s menu.',
+          ),
+        ).toExist(),
+      )
+    })
   })
 })

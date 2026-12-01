@@ -1,8 +1,9 @@
 // site.ts: the facts about the site that more than one page states.
 //
-// What this file is. Plain constants: the version, and the addresses the
-// footer, the Built With page and the crash screen link to. Nothing from
-// Foldkit is here. They are in one file so that an address is written once,
+// What this file is. Plain constants: the version, the addresses the
+// footer, the Built With page and the crash screen link to, and the two
+// facts the head and the web app manifest share. Nothing from Foldkit is
+// here. They are in one file so that an address is written once,
 // and so that the tests can check a link against the same constant the view
 // uses.
 //
@@ -67,3 +68,23 @@ export const SITE_NAME = 'OK Tuner'
 // needs the whole address, not a path.
 /** The address of the link-preview picture. */
 export const OG_IMAGE_URL = `${SITE_ORIGIN}/og-image.png`
+
+// The web app manifest: the file that tells a phone how to install the
+// site as an app (its name, its icons, where it starts). The file is
+// public/manifest.webmanifest, which Vite serves from the site's root, and
+// every page's head links to it (src/entry.server.ts). `.webmanifest` is
+// the extension the specification registers for it.
+/** Where the web app manifest is served. */
+export const MANIFEST_PATH = '/manifest.webmanifest'
+
+// The page's ground as a hex colour, for the places that cannot read the
+// stylesheet: the `theme-color` tag in the head, which a phone's browser
+// uses to tint its own bars, and the manifest's `theme_color` and
+// `background_color`. The ground itself is `--color-oxford-dark` in
+// src/styles.css, written there as `oklch(0.115 0.048 259.91)`. Converted
+// to sRGB that is red -0.08, green 3.88 and blue 22.42 out of 255: red is
+// a hair outside what sRGB can show and is clipped to 0, which is also
+// what Chrome paints. src/site.test.ts does the conversion again from the
+// stylesheet, so the two cannot drift.
+/** The page's ground, in sRGB hex. */
+export const THEME_COLOR = '#000416'

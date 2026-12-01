@@ -7,24 +7,28 @@
 //
 //   Model             one immutable value holding all of the app's state
 //   Message           every fact that can happen to the app, as a tagged union
-//   init              the first Model, and the Command that reads the saved
-//                     preferences
+//   init              the first Model, and the two Commands that run at
+//                     start-up: one reads the saved preferences, one looks
+//                     at the device
 //   update            (Model, Message) -> next Model + Commands. The only
 //                     place state changes, and a pure function
 //   Commands          one-shot side effects, described here and run by the
 //                     runtime (save the preferences, report a problem, wait
-//                     1.2 seconds)
+//                     1.2 seconds, show the browser's install prompt)
 //   a Mount           code tied to one element of the page, here the A4
 //                     field, for as long as the element is there
 //   managedResources  the microphone, which exists only while the Model says
 //                     the tuner is starting or listening
-//   subscriptions     the stream of readings, which runs only while the Model
-//                     says the tuner is listening
+//   subscriptions     Messages that come from outside the app over time:
+//                     the stream of readings, which runs only while the
+//                     Model says the tuner is listening, and two events of
+//                     the browser's, listened for all the time
 //
 // The loop, as this app goes round it:
 //
 //   1. At start-up the runtime calls `init` with the page's address, which
-//      gives the first Model and one Command, LoadPreferences.
+//      gives the first Model and two Commands, LoadPreferences and
+//      DetectInstallOffer.
 //   2. The runtime renders the Model with `view` (src/view.ts).
 //   3. Something happens, and is recorded as a Message. A click on the power
 //      button is ClickedPower; the microphone opening is
@@ -70,8 +74,9 @@
 //
 // Reading order: FOLDKIT.md for the conventions, then src/entry.ts to see how
 // the exports below are handed to the runtime, then this file, then
-// src/view.ts. src/microphone.ts, src/pitch.ts and src/preferences.ts are the
-// plain modules this file calls into. The design behind it all is
+// src/view.ts. src/microphone.ts, src/pitch.ts, src/preferences.ts and
+// src/install.ts are the plain modules this file calls into. The design
+// behind it all is
 // docs/superpowers/specs/2026-11-24-tuner-design.md, and FINDINGS.md records
 // the reasons and the gotchas.
 //
@@ -82,7 +87,9 @@
 // routing needs). `@foldkit/ui` is Foldkit's set of headless, accessible
 // components. The two used here, Listbox and Popover, each have their own
 // Model, Message and update, and are embedded in this app as child
-// components. Foldkit calls such a child a Submodel.
+// components. Foldkit calls such a child a Submodel. The Popover is used
+// twice: for the settings menu, and for the note that tells an iPhone's
+// owner how to put the site on the home screen.
 //
 // The capitalised comments (CONSTANT, MODEL, MESSAGE, ...) are Foldkit's
 // convention for finding your way round a file. A comment that starts
@@ -108,6 +115,17 @@ import { Url, toString as urlToString } from 'foldkit/url'
 import { BrowserKeyValueStore } from '@effect/platform-browser'
 import { Listbox, Popover } from '@foldkit/ui'
 
+// What the "Add to Home Screen" control can offer, the two Effects that
+// find it out and act on it, and `InstallPrompts`, the service that keeps
+// the browser's install event (src/install.ts).
+import {
+  InstallOffer,
+  InstallOutcome,
+  InstallPrompts,
+  detectInstallOffer,
+  installEvents,
+  showInstallPrompt,
+} from './install'
 import {
   type Announcement,
   Announcer,
@@ -293,7 +311,7 @@ type Listening = typeof TunerState.Listening.Type
 // `TuningListbox.view`.
 export const TuningListbox = Listbox.create<Tuning>()
 
-// The Model: these eight fields are all the state the app has.
+// The Model: these ten fields are all the state the app has.
 //
 // What is not here matters as much. The note's name, its octave, the cents
 // label, "in tune" and the nearest string are not stored. The view works them
@@ -328,6 +346,24 @@ export const Model = Schema.Struct({
   // belongs to this app: it is `tuningId` above.
   tuningListbox: Listbox.Model,
   a4Popover: Popover.Model,
+  // What the "Add to Home Screen" control under the tuner can do for this
+  // person: nothing, show the browser's install prompt, or tell an
+  // iPhone's owner the steps. `InstallOffer` is a tagged union declared in
+  // src/install.ts, where each state is described. It starts as
+  // `Unavailable`, and only the Messages of the ADD TO HOME SCREEN group
+  // below change it.
+  //
+  // What is not here is the browser's install event itself, the object
+  // whose `prompt()` shows the prompt. A browser event is not plain data,
+  // so it cannot be a field of a Schema. A service holds it
+  // (`InstallPrompts` in src/install.ts), and this field says only that
+  // there is one to use (`Promptable`).
+  installOffer: InstallOffer,
+  // The Model of a third child component: the note with the steps, which
+  // is a second Popover. Like `a4Popover` it holds the component's own
+  // state, here whether the note is open. It is drawn only while
+  // `installOffer` is `Explainable`.
+  installNote: Popover.Model,
 })
 export type Model = typeof Model.Type
 
@@ -363,7 +399,8 @@ export type Model = typeof Model.Type
 // There is no "NoOp" Message, and FOLDKIT.md forbids one. Eight of the
 // Messages below change nothing in the Model (ReleasedMicrophone, the two
 // results of SavePreferences, and every Completed* except
-// CompletedLoadPreferences and CompletedWaitBeforeSlowStartHint). Each
+// CompletedLoadPreferences, CompletedWaitBeforeSlowStartHint,
+// CompletedDetectInstallOffer and CompletedShowInstallPrompt). Each
 // still says what happened, so the Message history in the Foldkit DevTools
 // reads as a record of events.
 export const Message = defineMessageUnion({
@@ -421,6 +458,31 @@ export const Message = defineMessageUnion({
   // `attempt` is the start the timer was set for, which may no longer be
   // the one in progress.
   CompletedWaitBeforeSlowStartHint: { attempt: Schema.Number },
+  // ADD TO HOME SCREEN. The rest are about the control under the tuner
+  // that puts the site on a phone's home screen (src/install.ts).
+  //
+  // From the DetectInstallOffer Command: what can be offered on this
+  // device, now. The union's Schema is the type of the field.
+  CompletedDetectInstallOffer: { offer: InstallOffer },
+  // From a Subscription: the browser fired `beforeinstallprompt`, its way
+  // of saying the site can be installed and offering a prompt the page may
+  // show. The event object is not in the Message, and could not be: a
+  // Message is plain data. The Subscription has put it in the
+  // `InstallPrompts` service.
+  OfferedInstallPrompt: {},
+  // From a Subscription: the browser fired `appinstalled`. The site is now
+  // on the home screen, however it got there.
+  InstalledApp: {},
+  // From the view: the control was pressed, in the state where pressing it
+  // shows the browser's prompt.
+  ClickedAddToHomeScreen: {},
+  // From the ShowInstallPrompt Command: the prompt was answered, or there
+  // was none to show. `outcome` says which.
+  CompletedShowInstallPrompt: { outcome: InstallOutcome },
+  // From the third child component, the note with the steps for an iPhone.
+  GotInstallNoteMessage: { message: Popover.Message },
+  // From the view: the Close button in that note was pressed.
+  ClickedCloseInstallNote: {},
 })
 export type Message = typeof Message.Type
 
@@ -430,9 +492,12 @@ export type Message = typeof Message.Type
 const a4ToInput = (a4: number): string => `${a4}`
 
 // `init` builds the first Model. Its type, `Runtime.RoutingApplicationInit<
-// Model, Message>`, is a function from the address the app was opened at to
-// the same kind of record that `update` returns: `{ model }`, with
-// `commands` beside it for anything that should run at start-up.
+// Model, Message, void, InstallPrompts>`, is a function from the address
+// the app was opened at to the same kind of record that `update` returns:
+// `{ model }`, with `commands` beside it for anything that should run at
+// start-up. The last two type arguments are the Flags, of which this app
+// has none (see below), and the services its Commands may ask the runtime
+// for: one of the two Commands here needs `InstallPrompts`.
 //
 // The address is the argument because the app has routing: an app without
 // it has the type `Runtime.ApplicationInit`, and its `init` takes nothing.
@@ -450,11 +515,19 @@ const a4ToInput = (a4: number): string => `${a4}`
 // For the same reason the tuner starts as `Booting` and not `Off`: in the
 // build's drawing nothing works yet.
 //
-// What a returning visitor saved is read straight afterwards, by the one
+// What a returning visitor saved is read straight afterwards, by the first
 // Command returned here. The runtime runs Commands in the browser only, once
 // it has taken the page over, and LoadPreferences answers with a Message
 // that `update` applies (FINDINGS.md, "A prerendered page cannot start from
 // what the browser has saved").
+//
+// The second Command is there for the same reason. Whether the page can
+// offer to put itself on a home screen depends on the device, which the
+// build does not have. So the first Model says there is nothing to offer
+// (`InstallOffer.Unavailable`), the build draws no control, and
+// DetectInstallOffer looks at the device once the app is running. The two
+// Commands are independent, and their answers may arrive in either order.
+// Only the first has anything to do with the tuner becoming ready.
 //
 // Foldkit has another place for start-up data, called Flags: a Schema
 // passed to `Runtime.makeApplication` and a value handed to `init` as an
@@ -463,13 +536,18 @@ const a4ToInput = (a4: number): string => `${a4}`
 // into the HTML by the build and read back by the browser, so they can only
 // hold what the build knows.
 //
-// `Listbox.init` and `Popover.init` build the first Models of the two child
-// components. The `id` is the component's own: it builds the ids of its
-// elements from it, and src/view.ts places the component by it.
+// `Listbox.init` and `Popover.init` build the first Models of the three
+// child components. The `id` is the component's own: it builds the ids of
+// its elements from it, and src/view.ts places the component by it.
 //
 // In development `init` may not run after a reload, because Foldkit restores
 // the Model it saved instead. See the NOTE under SUBSCRIPTION.
-export const init: Runtime.RoutingApplicationInit<Model, Message> = url => ({
+export const init: Runtime.RoutingApplicationInit<
+  Model,
+  Message,
+  void,
+  InstallPrompts
+> = url => ({
   model: {
     route: urlToAppRoute(url),
     tuner: TunerState.Booting(),
@@ -479,8 +557,10 @@ export const init: Runtime.RoutingApplicationInit<Model, Message> = url => ({
     a4Input: a4ToInput(DEFAULT_PREFERENCES.a4),
     tuningListbox: Listbox.init({ id: 'tuning' }),
     a4Popover: Popover.init({ id: 'a4' }),
+    installOffer: InstallOffer.Unavailable(),
+    installNote: Popover.init({ id: 'install-note' }),
   },
-  commands: [LoadPreferences()],
+  commands: [LoadPreferences(), DetectInstallOffer()],
 })
 
 // COMMAND
@@ -719,6 +799,64 @@ export const WaitBeforeSlowStartHint = Command.define(
       ),
   },
 )
+
+// Looks at the device and reports what the "Add to Home Screen" control
+// can offer on it. The looking is `detectInstallOffer` in src/install.ts:
+// it reads the browser (what it calls itself, whether its pointer is a
+// finger, whether the page is already running from the home screen, and
+// whether the browser's install event is being held) and puts those facts
+// through one pure rule.
+//
+// `update` returns this Command from three places, each a moment when the
+// answer may have changed: `init`, at start-up; the OfferedInstallPrompt
+// handler, when the browser has fired its event; and the
+// CompletedShowInstallPrompt handler, when a prompt has been answered and
+// its event is spent. The Model is therefore always what the latest look
+// found. It takes no arguments: everything it needs is in the browser, and
+// reading the browser is what a Command is for.
+//
+// The Effect cannot fail (it answers `Unavailable` if the browser cannot
+// be read), so there is one result Message and its name starts with
+// `Completed`. `Effect.map` turns the Effect's value into that Message.
+//
+// This is the first Command in the file that needs something from the
+// runtime. `detectInstallOffer` asks for the `InstallPrompts` service, so
+// the Command made from it needs that service too, and its type says so.
+// LoadPreferences also uses a service, the key-value store, but provides
+// it to itself (`Effect.provide`), because a fresh one for each run is
+// fine there. This one must be the same instance the Subscription writes
+// to, so the runtime provides it: `resources` in src/entry.ts.
+export const DetectInstallOffer = Command.define('DetectInstallOffer', {
+  messages: [Message.CompletedDetectInstallOffer],
+  execute: detectInstallOffer.pipe(
+    Effect.map(offer => Message.CompletedDetectInstallOffer({ offer })),
+  ),
+})
+
+// Shows the browser's install prompt and waits for the person's answer.
+// `update` returns it when the control is pressed while a prompt can be
+// shown. The work is `showInstallPrompt` in src/install.ts: it takes the
+// held event, calls its `prompt()`, and waits for the answer, which can be
+// a long time coming: the prompt stays open until the person decides.
+// Meanwhile the app goes on handling Messages, and the Model says a prompt
+// is open (`InstallOffer.Prompting`).
+//
+// This is the usual shape of something asynchronous in a Foldkit app. The
+// press is a Message. `update` records the new state and returns a
+// Command. The Command does the waiting. The answer comes back as a second
+// Message, `CompletedShowInstallPrompt`, and `update` decides what it
+// means. Nothing in `update` waits.
+//
+// The Command takes no arguments, and in particular not the event. An
+// argument has to be a Schema, like everything in a Message or the Model,
+// and the event is a live object. The Effect finds it where the
+// Subscription left it, in the `InstallPrompts` service.
+export const ShowInstallPrompt = Command.define('ShowInstallPrompt', {
+  messages: [Message.CompletedShowInstallPrompt],
+  execute: showInstallPrompt.pipe(
+    Effect.map(outcome => Message.CompletedShowInstallPrompt({ outcome })),
+  ),
+})
 
 // MOUNT
 
@@ -1044,15 +1182,6 @@ const foldA4Popover = Update.foldChild({
   foldOutMessage: foldA4PopoverOutMessage,
 })
 
-// The return type of `update`, given a name because `applyA4Input` shares it
-// (FOLDKIT.md, "Update").
-//
-// The third type argument lists the services that Commands may need from the
-// runtime. `MicrophoneService` stands for the Microphone managed resource.
-// No Command in this file asks for it, but `Runtime.makeApplication` takes
-// the app's set of services from this type and holds the subscription to the
-// same set. Leave the argument out and src/entry.ts stops compiling, because
-// the subscription below does need the Microphone.
 // The same fold for the Popover's `close`, a function that takes only the
 // child's Model. `Update.foldChildStep` is the variant of `foldChild` for
 // that case, and what it returns is a step: a function from the parent
@@ -1067,7 +1196,90 @@ const foldA4PopoverClose = Update.foldChildStep({
   foldOutMessage: foldA4PopoverOutMessage,
 })
 
-type UpdateReturn = Update.Return<Model, Message, MicrophoneService>
+// The return type of `update`, given a name because the helpers below
+// share it (FOLDKIT.md, "Update").
+//
+// The third type argument lists the services that Commands may need from the
+// runtime, and there are two.
+//
+// `MicrophoneService` stands for the Microphone managed resource. No Command
+// in this file asks for it, but `Runtime.makeApplication` takes the app's
+// set of services from this type and holds the subscription to the same
+// set. Leave it out and src/entry.ts stops compiling, because the
+// subscription below does need the Microphone.
+//
+// `InstallPrompts` is the service that keeps the browser's install event
+// (src/install.ts). Two Commands do ask for it, DetectInstallOffer and
+// ShowInstallPrompt, and so does one of the subscriptions. Leave it out and
+// this file stops compiling, at the first handler that returns one of
+// those Commands.
+type AppServices = MicrophoneService | InstallPrompts
+type UpdateReturn = Update.Return<Model, Message, AppServices>
+
+// The third child: the note with the steps for an iPhone, a second Popover.
+// It is wired exactly as the settings menu is, with one difference: this
+// app does nothing when it opens or closes. The matcher is exhaustive, so
+// both OutMessages still have a handler, and each returns the Model as it
+// is.
+const foldInstallNoteOutMessage = Popover.OutMessage.match<
+  Update.Step<Model, Message>
+>({
+  Opened: () => model => ({ model }),
+  Closed: () => model => ({ model }),
+})
+
+// Hands one of the note's own Messages to the Popover's `update`: a press
+// of its button, Escape, a tap outside it.
+const foldInstallNote = Update.foldChild({
+  update: Popover.update,
+  read: (model: Model) => Option.some(model.installNote),
+  write: (model, nextInstallNote) =>
+    modifyFields(model, { installNote: () => nextInstallNote }),
+  toParentMessage: message => Message.GotInstallNoteMessage({ message }),
+  foldOutMessage: foldInstallNoteOutMessage,
+})
+
+// Closes the note from outside it, with the Popover's own `close`: for the
+// note's Close button, for leaving the tuner's page, and for the day the
+// note no longer applies. Closing returns the Popover's one Command, which
+// hands the focus back to the note's button. On a closed note the step
+// does nothing and returns no Command.
+const foldInstallNoteClose = Update.foldChildStep({
+  update: Popover.close,
+  read: (model: Model) => Option.some(model.installNote),
+  write: (model, nextInstallNote) =>
+    modifyFields(model, { installNote: () => nextInstallNote }),
+  toParentMessage: message => Message.GotInstallNoteMessage({ message }),
+  foldOutMessage: foldInstallNoteOutMessage,
+})
+
+// Returns a copy of the Model with a new answer to "what can be offered".
+const withInstallOffer = (model: Model, installOffer: InstallOffer): Model =>
+  modifyFields(model, { installOffer: () => installOffer })
+
+// Takes a new answer to "what can be offered", and keeps the note in step
+// with it.
+//
+// The answer and the note are two fields: the union says what the control
+// can do, and the Popover says whether its panel is open. The note is
+// drawn only in `Explainable`. If it were left open when the Model moved
+// to another state, it would be open again, unasked, should `Explainable`
+// ever come back. So every answer but `Explainable` also closes the note,
+// and the two fields cannot stay in disagreement.
+//
+// On a real iPhone this never happens: the browser fires neither event
+// there, and the device is looked at once. It is here so that the Model
+// is right by construction and not by what browsers happen to do.
+const offerInstall = (model: Model, offer: InstallOffer): UpdateReturn => {
+  const offering = withInstallOffer(model, offer)
+
+  return InstallOffer.match<UpdateReturn>(offer, {
+    Unavailable: () => foldInstallNoteClose(offering),
+    Promptable: () => foldInstallNoteClose(offering),
+    Prompting: () => foldInstallNoteClose(offering),
+    Explainable: () => ({ model: offering }),
+  })
+}
 
 // The text in the A4 field changed.
 //   1. The text is stored as typed (`typed`), valid or not, so that the
@@ -1411,6 +1623,9 @@ export const update = (model: Model, message: Message) =>
     // child update (`foldA4PopoverClose` above): the menu ends the way it
     // does when the person closes it, and its `Closed` OutMessage puts the
     // A4 text back. On a closed menu the step does nothing.
+    //
+    // The third step does the same for the note under the tuner
+    // (`foldInstallNoteClose`), which is on that page only.
     ChangedUrl: ({ url }) => {
       const nextRoute = urlToAppRoute(url)
       const isNewPage = nextRoute._tag !== model.route._tag
@@ -1422,6 +1637,7 @@ export const update = (model: Model, message: Message) =>
           commands: isNewPage ? [FocusPageHeading()] : [],
         }),
         isLeavingTuner ? foldA4PopoverClose : current => ({ model: current }),
+        isLeavingTuner ? foldInstallNoteClose : current => ({ model: current }),
       ])
     },
 
@@ -1434,6 +1650,114 @@ export const update = (model: Model, message: Message) =>
     CompletedLoadExternal: () => ({ model }),
 
     CompletedFocusPageHeading: () => ({ model }),
+
+    // ADD TO HOME SCREEN. The handlers below are the whole behaviour of
+    // the control under the tuner. None of them reads or changes
+    // `model.tuner`: the control sits beside the tuner and has nothing to
+    // do with it.
+    //
+    // The states and what moves between them (`InstallOffer` in
+    // src/install.ts):
+    //   any but Prompting  --CompletedDetectInstallOffer-->  what was found
+    //   Promptable         --ClickedAddToHomeScreen-->       Prompting
+    //   Prompting          --CompletedShowInstallPrompt-->   Unavailable
+    //   any                --InstalledApp-->                 Unavailable
+    // `Explainable` is entered and left only by the first line, and what
+    // happens inside it (the note opening and closing) is the Popover's.
+
+    // The device has been looked at, and this is what can be offered on
+    // it. The answer is taken as it comes, with two exceptions, both about
+    // `Prompting`.
+    //
+    // While the browser's prompt is open, an answer is set aside. It was
+    // worked out before the prompt was answered, and the answer to the
+    // prompt is followed by a fresh look (see CompletedShowInstallPrompt),
+    // which will say what is true then.
+    //
+    // And an answer that itself says `Prompting` is set aside. The look
+    // never gives one: that state is not a fact about the device, and only
+    // a press leads to it. The Message's type allows it all the same,
+    // since the field is the whole union, so `update` says what it would
+    // do with one.
+    CompletedDetectInstallOffer: ({ offer }) =>
+      model.installOffer._tag === 'Prompting' || offer._tag === 'Prompting'
+        ? { model }
+        : offerInstall(model, offer),
+
+    // The browser has offered its install prompt, and the event is being
+    // held (see SUBSCRIPTION). Whether that means a control on the page is
+    // not decided here. `update` asks for the device to be looked at again,
+    // and the look applies the one rule to all the facts, this new one
+    // among them: on a phone the answer will be `Promptable`, and on a
+    // desktop, where Chrome fires the same event, it will be what it was.
+    //
+    // The Model does not change, and the Message is not wasted: it is the
+    // record of when the browser made its offer, and the cause of the
+    // Command.
+    OfferedInstallPrompt: () => ({
+      model,
+      commands: [DetectInstallOffer()],
+    }),
+
+    // The app has been installed: from our prompt, or from the browser's
+    // own menu while our control sat unused. Either way there is nothing
+    // left to offer, in whatever state the control was.
+    InstalledApp: () => offerInstall(model, InstallOffer.Unavailable()),
+
+    // The control was pressed. Like the power button, what a press means
+    // depends on the state, and only one state does anything: with a
+    // prompt on offer, the Model records that it is now open and the
+    // Command shows it. Note what is absent, as with the microphone:
+    // nothing here calls `prompt()`.
+    ClickedAddToHomeScreen: () =>
+      InstallOffer.match<UpdateReturn>(model.installOffer, {
+        // The control is not drawn in this state.
+        Unavailable: () => ({ model }),
+        Promptable: () => ({
+          model: withInstallOffer(model, InstallOffer.Prompting()),
+          commands: [ShowInstallPrompt()],
+        }),
+        // A second press while the prompt is open. The browser lets an
+        // event be used once, so a second Command would find it spent. The
+        // view also disables the control in this state.
+        Prompting: () => ({ model }),
+        // On an iPhone the control is the note's own button, which sends
+        // GotInstallNoteMessage and not this.
+        Explainable: () => ({ model }),
+      }),
+
+    // The prompt has been answered. Accepted, dismissed or never shown,
+    // the event that was held is spent, so there is no longer a prompt to
+    // offer and the control goes: `Prompting` becomes `Unavailable`. That
+    // is why the handler does not look at `outcome`. It is in the Message
+    // for the record, where the DevTools show it.
+    //
+    // Then the device is looked at again. After a dismissal Chrome usually
+    // fires a new event at once. If it is already being held, the look
+    // finds it and the control comes back. If it arrives later, its own
+    // Message (OfferedInstallPrompt) brings the control back then. The
+    // two orders end the same.
+    //
+    // In any other state the Model is left as it is: the browser may have
+    // said "installed" first, and the control is already gone.
+    CompletedShowInstallPrompt: () => ({
+      model: InstallOffer.match(model.installOffer, {
+        Unavailable: () => model,
+        Promptable: () => model,
+        Prompting: () => withInstallOffer(model, InstallOffer.Unavailable()),
+        Explainable: () => model,
+      }),
+      commands: [DetectInstallOffer()],
+    }),
+
+    // A Message from the note's Popover: its button was pressed, Escape
+    // was pressed in it, or the page behind it was tapped.
+    GotInstallNoteMessage: ({ message }) => foldInstallNote(model, message),
+
+    // The note's Close button. The note is closed with the Popover's own
+    // `close`, so it ends exactly as it does with Escape, and the focus
+    // goes back to the control.
+    ClickedCloseInstallNote: () => foldInstallNoteClose(model),
   })
 
 // MANAGED RESOURCE
@@ -1517,6 +1841,10 @@ export const managedResources = ManagedResource.make<Model, Message>()(
 // Effect's type for a sequence of values over time, and may emit any number
 // of Messages.
 //
+// The app has three. The readings come first, and take most of this
+// section. The other two listen for events of the browser's, and are at
+// the end, under THE INSTALL EVENTS.
+//
 // The microphone is a managed resource and the readings are a subscription
 // because the first is a handle and the second is a flow of events that uses
 // it (FINDINGS.md, "The microphone is a managed resource and the readings a
@@ -1572,10 +1900,94 @@ const readings = Stream.suspend(() => {
   )
 })
 
-// `Subscription.make<Model, Message, MicrophoneService>()` has the same
+// THE INSTALL EVENTS
+//
+// Two events that the browser fires on the window, at times of its own
+// choosing (src/install.ts says which browsers, and when):
+//
+//   beforeinstallprompt  the browser has decided the site can be installed,
+//                        and offers the page a prompt to show
+//   appinstalled         the site has been installed
+//
+// An event from outside the app is what a Subscription is for. A view
+// attaches handlers to elements it draws (`h.OnClick`), and the window is
+// not one of them. A Command does one thing and ends, and these may fire
+// any number of times, or never. So each event is a `Stream` that emits a
+// Message per event, and the runtime keeps the listener on for as long as
+// the app runs.
+//
+// Foldkit's `Dom` module builds such a stream. Each helper takes a target,
+// the event's name and a function from the event to what the stream emits.
+// It adds the listener when the stream starts and removes it when the
+// stream stops, so there is no `addEventListener` in this file and nothing
+// to clean up by hand. The target here is `installEvents`
+// (src/install.ts): the window, given as a function so that `window` is
+// named only once the stream is started, in the browser.
+
+// The browser offers its install prompt.
+//
+// The function does two things with the event, and both have to happen
+// now, inside the browser's own dispatch of it: a stream's later steps run
+// after the dispatch is over.
+//
+//   1. It keeps the event (`prompts.hold`). The event object is what has
+//      `prompt()` on it, and this is the one moment the browser hands it
+//      over. It goes into the `InstallPrompts` service and not into the
+//      Message, because a Message is a Schema of plain data.
+//      src/install.ts says why this is state outside the Model, and why
+//      on purpose.
+//   2. It cancels the event's default action, which in Chrome on Android
+//      is a banner of the browser's own at the foot of the page. The
+//      helper does the cancelling: `streamFromEventFilterMapPreventDefault`
+//      calls `preventDefault()` on every event for which the function
+//      returns `Option.some(...)`, before the listener returns. This
+//      function returns `some` every time. (Foldkit's lint rules refuse a
+//      `preventDefault()` written in a later step of a stream, for the
+//      reason above.)
+//
+// What the stream emits is the bare fact, OfferedInstallPrompt. `update`
+// decides what follows.
+//
+// The stream needs the service before it can listen, so it is built in two
+// steps. The Effect asks for `InstallPrompts` and then returns the stream
+// that uses it, and `Stream.unwrap` turns "an Effect that gives a stream"
+// into a stream. Nothing runs here: the service is asked for when the
+// runtime starts the subscription.
+//
+// NOTE: the function has a side effect, which a function handed to a
+// stream usually should not. It is the only place the event object can be
+// caught.
+const installPromptOffers = Stream.unwrap(
+  Effect.gen(function* () {
+    const prompts = yield* InstallPrompts
+
+    return Dom.streamFromEventFilterMapPreventDefault({
+      target: installEvents,
+      type: 'beforeinstallprompt',
+      filterMapEvent: event => {
+        prompts.hold(event)
+
+        return Option.some(Message.OfferedInstallPrompt())
+      },
+    })
+  }),
+)
+
+// The site has been installed, and the stream emits InstalledApp.
+// `Dom.streamFromEvent` is the plain helper: every event becomes a value,
+// and nothing is cancelled. This function is the usual kind, with no side
+// effect: it ignores the event and returns the Message.
+const installations = Dom.streamFromEvent({
+  target: installEvents,
+  type: 'appinstalled',
+  mapEvent: () => Message.InstalledApp(),
+})
+
+// `Subscription.make<Model, Message, AppServices>()` has the same
 // two-call shape as `ManagedResource.make`. The third type argument lists
-// the services the streams may ask the runtime for: the Microphone. The
-// record it returns is passed to `Runtime.makeApplication` in src/entry.ts.
+// the services the streams may ask the runtime for: the Microphone, for
+// the readings, and `InstallPrompts`, for the install event. The record it
+// returns is passed to `Runtime.makeApplication` in src/entry.ts.
 //
 // `entry(fields, callbacks)`:
 //   - The first argument declares the subscription's dependencies: the part
@@ -1595,24 +2007,36 @@ const readings = Stream.suspend(() => {
 // The dependency is the one boolean and not the whole tuner state, on
 // purpose. The level and the needle change with every reading, and a stream
 // that depended on them would be restarted by its own readings.
-export const subscriptions = Subscription.make<
-  Model,
-  Message,
-  MicrophoneService
->()(entry => ({
-  readings: entry(
-    { isListening: Schema.Boolean },
-    {
-      // Every value of a tagged union carries the name of its variant in
-      // `_tag`, which is enough here: no `match` is needed for a yes or no.
-      modelToDependencies: model => ({
-        isListening: model.tuner._tag === 'Listening',
-      }),
-      dependenciesToStream: ({ isListening }) =>
-        Stream.when(
-          readings,
-          Effect.sync(() => isListening),
-        ),
-    },
-  ),
-}))
+//
+// The two install events need none of that. They are listened for whatever
+// the Model says, from start-up to the end of the page, so they have no
+// dependencies and nothing to work out. `Subscription.persistentEntry`
+// wraps a stream as such an entry: no change of Model restarts it.
+//
+// The runtime starts every subscription while the app is booting, before
+// it runs the Commands that `init` returned
+// (`repos/foldkit/packages/foldkit/src/runtime/runtime.ts`). So the
+// listener for `beforeinstallprompt` is in place before the first look at
+// the device, and long before the browser has had time to fetch the
+// manifest and decide.
+export const subscriptions = Subscription.make<Model, Message, AppServices>()(
+  entry => ({
+    readings: entry(
+      { isListening: Schema.Boolean },
+      {
+        // Every value of a tagged union carries the name of its variant in
+        // `_tag`, which is enough here: no `match` is needed for a yes or no.
+        modelToDependencies: model => ({
+          isListening: model.tuner._tag === 'Listening',
+        }),
+        dependenciesToStream: ({ isListening }) =>
+          Stream.when(
+            readings,
+            Effect.sync(() => isListening),
+          ),
+      },
+    ),
+    installPromptOffers: Subscription.persistentEntry(installPromptOffers),
+    installations: Subscription.persistentEntry(installations),
+  }),
+)

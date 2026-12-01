@@ -17,8 +17,9 @@
 //     Subscription in `main.ts` calls it every 50 ms.
 //   - `closeOpenMicrophones`: stops every stream this file has open. Only
 //     the crash hook in `src/entry.ts` calls it, because a crashed runtime
-//     releases nothing. It is the one piece of state in the app that lives
-//     outside the Model: see "OPEN STREAMS" below.
+//     releases nothing. It is one of two pieces of state in the app that
+//     live outside the Model: see "OPEN STREAMS" below. (The other is the
+//     browser's install event, in src/install.ts.)
 //
 // Why a managed resource. A Foldkit Command does one piece of work and ends
 // with a Message. A microphone is not like that: it has to stay open for as
@@ -159,9 +160,9 @@ export const Microphone = ManagedResource.tag<MicrophoneHandle>()('Microphone')
 
 // The type-level side of the tag. `Microphone.get` has this type as its
 // requirement (the third type parameter of `Effect`), so anything built from
-// it carries the requirement too. `main.ts` names it in
-// `Update.Return<Model, Message, MicrophoneService>` and in
-// `Subscription.make<Model, Message, MicrophoneService>()`. Foldkit's source
+// it carries the requirement too. `main.ts` names it in `AppServices`, the
+// set of services it gives to `Update.Return<Model, Message, ...>` and to
+// `Subscription.make<Model, Message, ...>()`. Foldkit's source
 // describes the purpose as compile-time enforcement that the resource is
 // registered.
 export type MicrophoneService = ManagedResource.ServiceOf<typeof Microphone>

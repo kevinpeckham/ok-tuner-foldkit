@@ -83,6 +83,9 @@ import { describe, expect, test } from 'vitest'
 // and Commands, which the last two groups of tests need.
 import { Listbox, Popover } from '@foldkit/ui'
 
+// What the "Add to Home Screen" control can offer: a tagged union, and a
+// field of the Model. The last group of tests is about it.
+import { InstallOffer } from './install'
 // The announcer is the part of the `Listening` state that decides what a
 // screen reader is told. `SILENT_ANNOUNCER` is the one a tuner starts with,
 // and `ANNOUNCEMENT_HOLD_READINGS` is how many readings in a row must show
@@ -99,6 +102,7 @@ import {
 // a Command. `TuningListbox` is the picker's Listbox, bound to the app's
 // type of item: one story uses it to open the list.
 import {
+  DetectInstallOffer,
   FocusPageHeading,
   LoadExternal,
   LoadPreferences,
@@ -107,6 +111,7 @@ import {
   NavigateInternal,
   ReportProblem,
   SavePreferences,
+  ShowInstallPrompt,
   TunerState,
   TuningListbox,
   WaitBeforeSlowStartHint,
@@ -324,10 +329,23 @@ describe('init', () => {
 
   // What a returning visitor saved is read afterwards, by a Command that
   // `init` returns: `init` gives back `{ model, commands }`, as `update`
-  // does. `toEqual` compares the list with one built here, so this pins that
-  // LoadPreferences is the only Command.
-  test('it asks for the saved preferences, and nothing else', () => {
-    expect(init(tunerUrl).commands).toEqual([LoadPreferences()])
+  // does. A second Command looks at the device, to learn whether the page
+  // can offer to put itself on a home screen. `toEqual` compares the list
+  // with one built here, so this pins that these two are the only
+  // Commands.
+  test('it asks for the saved preferences and looks at the device, and nothing else', () => {
+    expect(init(tunerUrl).commands).toEqual([
+      LoadPreferences(),
+      DetectInstallOffer(),
+    ])
+  })
+
+  // The first Model offers nothing, whatever the device: the build draws
+  // the page from it, and the build has no device to ask. The note that an
+  // iPhone is shown starts closed.
+  test('it offers nothing for the home screen yet', () => {
+    expect(firstModel.installOffer).toEqual(InstallOffer.Unavailable())
+    expect(firstModel.installNote.isOpen).toBe(false)
   })
 })
 
@@ -2559,5 +2577,640 @@ describe('Tab in the settings menu', () => {
       }),
       Command.expectNone(),
     )
+  })
+})
+
+// ADD TO HOME SCREEN
+//
+// The control under the tuner that puts the site on a phone's home screen.
+// What it can do depends on the browser, and the Model holds the answer as
+// a tagged union, `InstallOffer` (src/install.ts): nothing, the browser's
+// own install prompt, that prompt while it is open, or a note with the
+// steps for an iPhone.
+//
+// Everything that decides it happens outside `update`, so each arrives as a
+// Message, sent here by hand:
+//
+//   CompletedDetectInstallOffer  the Command that looks at the device has
+//                                an answer
+//   OfferedInstallPrompt         the browser fired `beforeinstallprompt`
+//                                (a Subscription, in the app)
+//   InstalledApp                 the browser fired `appinstalled` (also a
+//                                Subscription)
+//   ClickedAddToHomeScreen       the control was pressed
+//   CompletedShowInstallPrompt   the browser's prompt was answered
+//
+// The browser's event object is in none of them. It cannot be: a Message is
+// a Schema of plain data. It is kept in src/install.ts, and
+// src/install.test.ts covers what is done with it there.
+describe('add to home screen', () => {
+  const withOffer = (installOffer: InstallOffer, from: Model = offModel) =>
+    modifyFields(from, { installOffer: () => installOffer })
+
+  // The four states, each on a page whose tuner is off.
+  const unavailable = withOffer(InstallOffer.Unavailable())
+  const promptable = withOffer(InstallOffer.Promptable())
+  const prompting = withOffer(InstallOffer.Prompting())
+  const explainable = withOffer(InstallOffer.Explainable())
+
+  // The same four, by name, for the tests that try each.
+  const everyState: ReadonlyArray<readonly [string, Model]> = [
+    ['nothing to offer', unavailable],
+    ['can prompt', promptable],
+    ['prompt open', prompting],
+    ['can explain', explainable],
+  ]
+
+  // An iPhone's page with its note open. `Popover.open` is the Popover's
+  // own way to open itself from outside: it returns the next Model of the
+  // component, like an `update`.
+  const withOpenNote = (from: Model): Model =>
+    modifyFields(from, {
+      installNote: () => Popover.open(from.installNote).model,
+    })
+
+  const detected = (offer: InstallOffer) =>
+    Message.CompletedDetectInstallOffer({ offer })
+
+  describe('looking at the device', () => {
+    // The answer is stored as it comes. The first Model says there is
+    // nothing to offer, so this is how a control ever appears.
+    test.each([
+      ['nothing', InstallOffer.Unavailable()],
+      ['the browser’s prompt', InstallOffer.Promptable()],
+      ['the steps', InstallOffer.Explainable()],
+    ])('the first look finds %s, and the Model says so', (_name, offer) => {
+      story(
+        update,
+        given(firstModel),
+        message(detected(offer)),
+        model(next => {
+          expect(next.installOffer).toEqual(offer)
+        }),
+        Command.expectNone(),
+      )
+    })
+
+    // The look at the device has nothing to do with the tuner. The app is
+    // not running until the saved preferences have been read, and an
+    // answer about the home screen must not say otherwise: the tuner
+    // stays `Booting`, with its button disabled.
+    test('it does not make the tuner ready', () => {
+      story(
+        update,
+        given(firstModel),
+        message(detected(InstallOffer.Explainable())),
+        model(next => {
+          expect(next.tuner).toEqual(TunerState.Booting())
+        }),
+      )
+    })
+
+    // And the other way round: the preferences arriving leaves the offer
+    // as it was, whichever of the two Commands answers first.
+    test.each(everyState)(
+      '%s: reading the saved preferences leaves the offer alone',
+      (_name, start) => {
+        story(
+          update,
+          given(modifyFields(start, { tuner: () => TunerState.Booting() })),
+          message(
+            Message.CompletedLoadPreferences({
+              preferences: DEFAULT_PREFERENCES,
+            }),
+          ),
+          model(next => {
+            expect(next.installOffer).toEqual(start.installOffer)
+            expect(next.tuner).toEqual(TunerState.Off())
+          }),
+        )
+      },
+    )
+
+    // A later look replaces an earlier answer, in both directions.
+    test.each([
+      ['a prompt arrives', unavailable, InstallOffer.Promptable()],
+      ['the prompt is gone', promptable, InstallOffer.Unavailable()],
+      [
+        'an iPhone is now on the home screen',
+        explainable,
+        InstallOffer.Unavailable(),
+      ],
+    ])('%s: the new answer replaces the old', (_name, start, offer) => {
+      story(
+        update,
+        given(start),
+        message(detected(offer)),
+        model(next => {
+          expect(next.installOffer).toEqual(offer)
+        }),
+        Command.expectNone(),
+      )
+    })
+
+    // While the browser's prompt is open, its answer is what comes next,
+    // and that answer is followed by a fresh look. An answer from an
+    // earlier look that arrives in between is out of date: taking it would
+    // put the control back under an open prompt, or take it away for
+    // good.
+    test.each([
+      ['nothing', InstallOffer.Unavailable()],
+      ['the browser’s prompt', InstallOffer.Promptable()],
+      ['the steps', InstallOffer.Explainable()],
+    ])(
+      'while the prompt is open, a look that finds %s is set aside',
+      (_name, offer) => {
+        story(
+          update,
+          given(prompting),
+          message(detected(offer)),
+          model(next => {
+            expect(next).toEqual(prompting)
+          }),
+          Command.expectNone(),
+        )
+      },
+    )
+  })
+
+  // `Prompting` is not something a look at the device can find: it means
+  // the control was pressed. The Message's type allows it, since the field
+  // is the whole union, so `update` has an answer: such a look is set
+  // aside, and the control is not left disabled with no prompt open.
+  describe('a look that claims a prompt is open', () => {
+    test.each([
+      ['nothing to offer', unavailable],
+      ['can prompt', promptable],
+      ['can explain', explainable],
+    ])('%s: it is set aside', (_name, start) => {
+      story(
+        update,
+        given(start),
+        message(detected(InstallOffer.Prompting())),
+        model(next => {
+          expect(next).toEqual(start)
+        }),
+        Command.expectNone(),
+      )
+    })
+  })
+
+  describe('the browser offers its prompt', () => {
+    // The Message carries no event and no verdict. It says something
+    // changed, and `update` answers by looking at the device again: the
+    // one Command that reads the facts, the held event among them. So the
+    // rule for "phones and tablets only" is applied in one place, whenever
+    // the event comes. `Command.expectExact` fails if any other Command
+    // came back as well.
+    test.each(everyState)(
+      '%s: the device is looked at again',
+      (_name, start) => {
+        story(
+          update,
+          given(start),
+          message(Message.OfferedInstallPrompt()),
+          model(next => {
+            expect(next).toEqual(start)
+          }),
+          Command.expectExact(DetectInstallOffer()),
+          Command.resolve(DetectInstallOffer, detected(start.installOffer)),
+        )
+      },
+    )
+
+    // The whole arrival, on a phone: the event, the look, the control.
+    test('on a phone the control can now prompt', () => {
+      story(
+        update,
+        given(unavailable),
+        message(Message.OfferedInstallPrompt()),
+        Command.resolveAllExact([
+          DetectInstallOffer,
+          detected(InstallOffer.Promptable()),
+        ]),
+        model(next => {
+          expect(next.installOffer).toEqual(InstallOffer.Promptable())
+        }),
+      )
+    })
+
+    // And on a desktop, where Chrome fires the same event: the look finds
+    // a mouse, and there is still nothing to offer.
+    test('on a desktop there is still nothing', () => {
+      story(
+        update,
+        given(unavailable),
+        message(Message.OfferedInstallPrompt()),
+        Command.resolveAllExact([
+          DetectInstallOffer,
+          detected(InstallOffer.Unavailable()),
+        ]),
+        model(next => {
+          expect(next).toEqual(unavailable)
+        }),
+      )
+    })
+  })
+
+  describe('pressing the control', () => {
+    // The press does not show the prompt: `update` cannot. It records that
+    // a prompt is now open and returns the Command that shows it.
+    test('can prompt: the prompt is asked for, once', () => {
+      story(
+        update,
+        given(promptable),
+        message(Message.ClickedAddToHomeScreen()),
+        model(next => {
+          expect(next.installOffer).toEqual(InstallOffer.Prompting())
+        }),
+        Command.expectExact(ShowInstallPrompt()),
+        Command.resolve(
+          ShowInstallPrompt,
+          Message.CompletedShowInstallPrompt({ outcome: 'Dismissed' }),
+        ),
+        Command.resolve(
+          DetectInstallOffer,
+          detected(InstallOffer.Unavailable()),
+        ),
+      )
+    })
+
+    // A second press while the prompt is open. The browser accepts
+    // `prompt()` once per event, so a second Command would find a spent
+    // event. The view disables the control in this state as well.
+    test('prompt open: a second press does nothing', () => {
+      story(
+        update,
+        given(prompting),
+        message(Message.ClickedAddToHomeScreen()),
+        model(next => {
+          expect(next).toEqual(prompting)
+        }),
+        Command.expectNone(),
+      )
+    })
+
+    // The control is not drawn when there is nothing to offer, and on an
+    // iPhone it is the note's own button, which sends another Message. A
+    // press that arrived all the same would change nothing.
+    test.each([
+      ['nothing to offer', unavailable],
+      ['can explain', explainable],
+    ])('%s: a press does nothing', (_name, start) => {
+      story(
+        update,
+        given(start),
+        message(Message.ClickedAddToHomeScreen()),
+        model(next => {
+          expect(next).toEqual(start)
+        }),
+        Command.expectNone(),
+      )
+    })
+  })
+
+  describe('the prompt is answered', () => {
+    // Accepted, dismissed, or never shown: the event is spent in each
+    // case, so the control goes. And in each case the device is looked at
+    // again. After a dismissal Chrome usually fires a new event at once,
+    // and if it is already held, the look finds it.
+    test.each(['Accepted', 'Dismissed', 'Unavailable'] as const)(
+      '%s: the control goes, and the device is looked at again',
+      outcome => {
+        story(
+          update,
+          given(prompting),
+          message(Message.CompletedShowInstallPrompt({ outcome })),
+          model(next => {
+            expect(next.installOffer).toEqual(InstallOffer.Unavailable())
+          }),
+          Command.expectExact(DetectInstallOffer()),
+          Command.resolve(
+            DetectInstallOffer,
+            detected(InstallOffer.Unavailable()),
+          ),
+        )
+      },
+    )
+
+    // A dismissal, followed to its end with a new event already held: the
+    // control is back, and can prompt again.
+    test('dismissed, and the browser has offered again: the control comes back', () => {
+      story(
+        update,
+        given(promptable),
+        message(Message.ClickedAddToHomeScreen()),
+        Command.resolve(
+          ShowInstallPrompt,
+          Message.CompletedShowInstallPrompt({ outcome: 'Dismissed' }),
+        ),
+        model(next => {
+          expect(next.installOffer).toEqual(InstallOffer.Unavailable())
+        }),
+        Command.resolve(
+          DetectInstallOffer,
+          detected(InstallOffer.Promptable()),
+        ),
+        model(next => {
+          expect(next.installOffer).toEqual(InstallOffer.Promptable())
+        }),
+      )
+    })
+
+    // The new event may also come after the answer has been dealt with.
+    // Then its own Message brings the control back. Either order ends the
+    // same.
+    test('dismissed, and the browser offers again later: the control comes back then', () => {
+      story(
+        update,
+        given(prompting),
+        message(Message.CompletedShowInstallPrompt({ outcome: 'Dismissed' })),
+        Command.resolve(
+          DetectInstallOffer,
+          detected(InstallOffer.Unavailable()),
+        ),
+        model(next => {
+          expect(next.installOffer).toEqual(InstallOffer.Unavailable())
+        }),
+        message(Message.OfferedInstallPrompt()),
+        Command.resolve(
+          DetectInstallOffer,
+          detected(InstallOffer.Promptable()),
+        ),
+        model(next => {
+          expect(next.installOffer).toEqual(InstallOffer.Promptable())
+        }),
+      )
+    })
+
+    // The browser may say "installed" before the prompt's own answer
+    // arrives. The answer then finds the control already gone, and
+    // changes nothing but to look again.
+    test.each([
+      ['nothing to offer', unavailable],
+      ['can prompt', promptable],
+      ['can explain', explainable],
+    ])(
+      '%s: an answer with no prompt open leaves the offer alone',
+      (_name, start) => {
+        story(
+          update,
+          given(start),
+          message(Message.CompletedShowInstallPrompt({ outcome: 'Accepted' })),
+          model(next => {
+            expect(next).toEqual(start)
+          }),
+          Command.expectExact(DetectInstallOffer()),
+          Command.resolve(DetectInstallOffer, detected(start.installOffer)),
+        )
+      },
+    )
+  })
+
+  describe('the app is installed', () => {
+    // `appinstalled` fires however the app was installed: from our
+    // control, or from the browser's own menu while our control sat
+    // unused. In every state there is then nothing left to offer.
+    test.each(everyState)('%s: the control goes', (_name, start) => {
+      story(
+        update,
+        given(start),
+        message(Message.InstalledApp()),
+        model(next => {
+          expect(next.installOffer).toEqual(InstallOffer.Unavailable())
+          expect(next.installNote.isOpen).toBe(false)
+        }),
+        Command.expectNone(),
+      )
+    })
+
+    // Accepted in our prompt: the two Messages that follow, in either
+    // order, leave nothing on offer.
+    test('after an accepted prompt, in either order, nothing is offered', () => {
+      const accepted = Message.CompletedShowInstallPrompt({
+        outcome: 'Accepted',
+      })
+      const nothingFound = Command.resolve(
+        DetectInstallOffer,
+        detected(InstallOffer.Unavailable()),
+      )
+
+      story(
+        update,
+        given(prompting),
+        message(Message.InstalledApp()),
+        message(accepted),
+        nothingFound,
+        model(next => {
+          expect(next.installOffer).toEqual(InstallOffer.Unavailable())
+        }),
+      )
+      story(
+        update,
+        given(prompting),
+        message(accepted),
+        nothingFound,
+        message(Message.InstalledApp()),
+        model(next => {
+          expect(next.installOffer).toEqual(InstallOffer.Unavailable())
+        }),
+      )
+    })
+  })
+
+  // The note an iPhone is shown is a Popover, a child component with a
+  // Model of its own (`installNote`). The union says the steps can be
+  // told. Whether the note is open is the Popover's business.
+  describe('the note with the steps', () => {
+    // Opening it. The Popover's own Message for a press of its button is
+    // `ClickedButton`, which reaches `update` wrapped as
+    // `GotInstallNoteMessage`. Opening returns no Command: moving the
+    // focus into the note is done by a Mount on the note's panel, in the
+    // view (src/scene.test.ts).
+    test('pressing its button opens it, and changes nothing else', () => {
+      story(
+        update,
+        given(explainable),
+        message(
+          Message.GotInstallNoteMessage({
+            message: Popover.Message.ClickedButton(),
+          }),
+        ),
+        model(next => {
+          expect(next.installNote.isOpen).toBe(true)
+          expect(next.installOffer).toEqual(InstallOffer.Explainable())
+          expect(next.tuner).toEqual(TunerState.Off())
+        }),
+        Command.expectNone(),
+      )
+    })
+
+    // Escape, a tap outside and a second press of the button are the
+    // Popover's own ways to close, and each asks for the same thing:
+    // `RequestedClose`. Its one Command hands the focus back to the
+    // note's button.
+    test('the Popover’s own close hands focus back to the control', () => {
+      story(
+        update,
+        given(withOpenNote(explainable)),
+        message(
+          Message.GotInstallNoteMessage({
+            message: Popover.Message.RequestedClose(),
+          }),
+        ),
+        model(next => {
+          expect(next.installNote.isOpen).toBe(false)
+        }),
+        Command.expectExact(Popover.FocusButton({ id: 'install-note' })),
+        Command.resolve(
+          Popover.FocusButton,
+          Popover.Message.CompletedFocusButton(),
+        ),
+      )
+    })
+
+    // The note's Close button is ours, so its Message is ours. `update`
+    // answers with the Popover's own `close`, so the note ends exactly as
+    // it does with Escape, focus included.
+    test('its Close button closes it the same way', () => {
+      story(
+        update,
+        given(withOpenNote(explainable)),
+        message(Message.ClickedCloseInstallNote()),
+        model(next => {
+          expect(next.installNote.isOpen).toBe(false)
+          expect(next.installOffer).toEqual(InstallOffer.Explainable())
+        }),
+        Command.expectExact(Popover.FocusButton({ id: 'install-note' })),
+        Command.resolve(
+          Popover.FocusButton,
+          Popover.Message.CompletedFocusButton(),
+        ),
+      )
+    })
+
+    test('with the note closed, Close changes nothing', () => {
+      story(
+        update,
+        given(explainable),
+        message(Message.ClickedCloseInstallNote()),
+        model(next => {
+          expect(next).toEqual(explainable)
+        }),
+        Command.expectNone(),
+      )
+    })
+
+    // Leaving the tuner's page closes the note, as it closes the settings
+    // menu: the control is on that page only. The Popover's Command looks
+    // for a button that is gone by the time it runs, and finds nothing.
+    test('leaving the tuner’s page closes it', () => {
+      story(
+        update,
+        given(withOpenNote(explainable)),
+        message(Message.ChangedUrl({ url: howToUrl })),
+        model(next => {
+          expect(next.route).toEqual(AppRoute.HowTo())
+          expect(next.installNote.isOpen).toBe(false)
+          // What can be offered is a fact about the device, not the page.
+          expect(next.installOffer).toEqual(InstallOffer.Explainable())
+        }),
+        Command.resolveAllExact(
+          [FocusPageHeading, Message.CompletedFocusPageHeading()],
+          [Popover.FocusButton, Popover.Message.CompletedFocusButton()],
+        ),
+      )
+    })
+
+    // The union and the Popover are two fields, so they could disagree: a
+    // note left open under a state in which it is not drawn would be open
+    // again, with no press, if that state ever came back. So leaving
+    // `Explainable` closes the note. Neither case happens on a real
+    // iPhone, where no event fires and the look runs once.
+    test.each([
+      ['a look that finds nothing', detected(InstallOffer.Unavailable())],
+      ['a look that finds a prompt', detected(InstallOffer.Promptable())],
+      ['the app being installed', Message.InstalledApp()],
+    ])('%s closes an open note', (_name, leaving) => {
+      story(
+        update,
+        given(withOpenNote(explainable)),
+        message(leaving),
+        model(next => {
+          expect(next.installOffer).not.toEqual(InstallOffer.Explainable())
+          expect(next.installNote.isOpen).toBe(false)
+        }),
+        Command.resolveAllExact([
+          Popover.FocusButton,
+          Popover.Message.CompletedFocusButton(),
+        ]),
+      )
+    })
+
+    // A look that finds the same thing leaves an open note open.
+    test('a look that still finds the steps leaves an open note open', () => {
+      story(
+        update,
+        given(withOpenNote(explainable)),
+        message(detected(InstallOffer.Explainable())),
+        model(next => {
+          expect(next).toEqual(withOpenNote(explainable))
+        }),
+        Command.expectNone(),
+      )
+    })
+  })
+
+  // None of this touches the tuner. The control is beside it, not part of
+  // it: a look at the device, an offer from the browser, a press, an
+  // answer and an installation all leave a listening tuner listening, with
+  // its reading, and start nothing.
+  describe('the tuner is left alone', () => {
+    const tuning = listening({ needleCents: 12, level: 0.4 })
+
+    test.each([
+      [
+        'a look at the device',
+        promptable,
+        detected(InstallOffer.Unavailable()),
+      ],
+      [
+        'an offer from the browser',
+        unavailable,
+        Message.OfferedInstallPrompt(),
+      ],
+      ['a press', promptable, Message.ClickedAddToHomeScreen()],
+      [
+        'an answer',
+        prompting,
+        Message.CompletedShowInstallPrompt({ outcome: 'Accepted' }),
+      ],
+      ['an installation', promptable, Message.InstalledApp()],
+      ['closing the note', explainable, Message.ClickedCloseInstallNote()],
+    ])('%s', (_name, offering, sent) => {
+      const start = withOffer(offering.installOffer, tuning)
+
+      story(
+        update,
+        given(start),
+        message(sent),
+        model(next => {
+          expect(next.tuner).toEqual(tuning.tuner)
+          expect(next.startCount).toBe(tuning.startCount)
+          expect(next.tuningId).toBe(tuning.tuningId)
+          expect(next.a4).toBe(tuning.a4)
+        }),
+        // Whatever Command came back, it is one of the two of this
+        // feature. A start would have returned its timer, which is
+        // neither, and the story would fail here with a Command unresolved.
+        Command.resolveAll(
+          [DetectInstallOffer, detected(InstallOffer.Unavailable())],
+          [
+            ShowInstallPrompt,
+            Message.CompletedShowInstallPrompt({ outcome: 'Dismissed' }),
+          ],
+        ),
+      )
+    })
   })
 })

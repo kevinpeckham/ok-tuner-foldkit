@@ -4,6 +4,28 @@ Work that is planned but not started. Nothing here is scheduled. Do not pick an 
 
 Items are grouped by kind, not ranked.
 
+## Installing and offline
+
+Version 0.15.0 (2026-12-01) made the site installable and added the "Add to Home Screen" control (`docs/superpowers/specs/2026-11-26-add-to-home-screen-design.md`). What is left:
+
+- **Offline use: the agreed next change** (Kevin, 2026-11-30). An installed tuner should open in a rehearsal room with no signal. Today the tile opens a window that needs the network for the page, the script and the stylesheet, and without it shows the browser's own error page. This needs a service worker, which 0.15.0 deliberately does not have. What 0.15.0 leaves for it: the manifest, the icons and the head tags are in place and need no change, and Chrome already finds the site installable without one. What the change has to decide:
+  - **What is kept, and when it is replaced.** A page and its script must come from the same build: the runtime refuses to take over HTML drawn by another build and leaves the page inert (`AGENTS.md`, "Prerendering"). So the worker keeps a build's pages, script and stylesheet together and swaps them together, never a new page over an old script.
+  - **How a deploy reaches an installed app.** The script is renamed on every deploy (`FINDINGS.md`, "Three things rename the script on a deploy that did not change it"), so every deploy is a new set of files to fetch.
+  - **The worker's own file** has a fixed name, must not be under `/assets/` (a browser would keep it for a year), and wants `Cache-Control` that makes the browser check it on every visit. `vercel.json`'s rules and their tests in `src/site.test.ts` need a case for it.
+  - **The Content Security Policy.** A worker is loaded under `worker-src`, which falls back to `script-src 'self'`: check it against a build served with the site's headers.
+  - **What must not be kept:** requests to Sentry, and Vercel's two scripts and their reports.
+  - **The Privacy page.** Nothing new leaves the browser, but the page should say that the app's files are kept on the device.
+  - **The checks.** Vitest cannot run a service worker. The browser check is headless Chrome with the network switched off after a first visit. `add-to-home-screen.ts` in the smoke folder has a check that the page registered no service worker, which then has to turn round.
+- **Nobody has tried it on a phone.** Everything in 0.15.0 was checked in headless Chrome made to look like a phone. `FINDINGS.md`, "What is still untried on a real phone", lists what to try on an Android phone and on an iPhone, in order. Expect changes to come out of that, most likely to the note's words and to the strip behind the clock on iOS.
+- **The strip behind the clock in the installed app on iOS.** `apple-mobile-web-app-status-bar-style` was left out, because Apple documents it as doing nothing without a tag that is now deprecated. If the strip comes out light over the dark page, try `content="black"`.
+- **An iPhone shows a blank screen while the installed app opens.** iOS does not build a launch screen from the manifest. It takes `apple-touch-startup-image` links, one picture per screen size and orientation, more than twenty-five in all. Not done.
+- **Focus is dropped when the control goes after an answered prompt.** The button leaves the page while it has the focus, and the browser then puts the focus on nothing. On Android, where this happens, the install dialog has just closed, so a TalkBack user starts again from the top of the page. Ways out: keep the control in the page, disabled, after a dismissal, or hand the focus to the "Instructions" link beside it.
+- **A prompt that never settles leaves the control disabled** for the rest of the visit. Seen only in headless Chrome, which has no window to show the prompt in. Chrome on a phone always answers: accepted, or dismissed by a tap outside or the back button.
+- **On Android the control can arrive half a minute into a first visit, or never.** Chrome makes its offer after a tap and 30 seconds on the page, and not at all in an incognito tab or once the app is installed. Someone who looks for the control before then finds nothing, and only the how-to page's tip tells them about the browser's own menu.
+- **The open note covers the On / Off button on a phone.** It opens upwards from the row under the tuner, over the paragraph and the foot of the pedal. Opening downwards would put it over the footer and, on a short screen, off the bottom of the window.
+- **Screenshots in the manifest.** Chrome on Android shows a richer install dialog when the manifest has `screenshots`. Left out by decision.
+- **The manifest's content type on Vercel has not been seen.** `vercel.json` sets it with a rule (`FINDINGS.md`, "The manifest's content type is set by a rule"). After the first deploy, read the header from the live site. If Vercel sends `application/manifest+json` without the rule, the rule can go.
+
 ## Microphone and listening
 
 - **Start listening when the pointer enters the page.** Agreed during the first design (2026-11-24), to follow the basics. **Needs Kevin's yes or no before anyone builds it.** Since 0.11.0 (2026-11-28) the microphone starts only from the On / Off button, by decision: starting it from a choice of tuning was tried in 0.9.0 and undone, because opening the microphone, and on a first visit the browser's permission prompt, as a side effect of something else is what nobody asked for (`FINDINGS.md`, "A chosen tuning changes only the tuning"). A pointer entering the page is a weaker sign than a choice from a list. Building this would also mean rewriting the Privacy page's sentence that only the On / Off button switches the tuner on.

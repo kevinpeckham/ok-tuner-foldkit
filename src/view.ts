@@ -58,7 +58,7 @@
 // part. The drawing in the design ("What is on screen") shows the same
 // screen:
 //
-//   tunerPageView            the tuner, the intro line, the link to the how-to page
+//   tunerPageView            the tuner, the intro line, the row of links
 //     tunerView              the grey pedal body
 //       screenView           the dark screen
 //         levelView          input level bar             (ui: Meter)
@@ -80,6 +80,10 @@
 //           a4FieldView      the A4 number field         (ui: Input)
 //       powerButtonView      On / Off                    (ui: Button)
 //       (inline)             the "OK Tuner 001" badge
+//     (inline)               the link to the how-to page
+//     installControlView     "Add to Home Screen", on a phone that can
+//       installPromptView    the browser's prompt        (ui: Button)
+//       installNoteView      the steps, on an iPhone     (ui: Popover)
 //
 // Conventions you will see throughout (FOLDKIT.md, "View" and "Code Style"):
 //   - Every view function takes `h`, the Html builder, as its last parameter.
@@ -140,6 +144,9 @@ import * as Footer from './footer'
 import * as Header from './header'
 // The four icons. Each is a function from a class name to an inline SVG.
 import * as Icon from './icon'
+// What the "Add to Home Screen" control can offer on this device: the
+// tagged union the control is drawn from.
+import { InstallOffer } from './install'
 // The one rule for "in tune", and the words for what the tuner says aloud.
 // `update` reads the same rule, which is why it is in a file of its own and
 // not here: see IN TUNE below.
@@ -171,7 +178,7 @@ import {
 import { failureSentence } from './microphone'
 import * as BuiltWith from './page/builtWith'
 import * as HowTo from './page/howTo'
-import { pageHeadingAttributes, textLink } from './page/link'
+import { LINK_CLASS, pageHeadingAttributes, textLink } from './page/link'
 import * as NotFound from './page/notFound'
 import * as Privacy from './page/privacy'
 // Pure note arithmetic: the nearest note to a frequency, the frequency of a
@@ -242,9 +249,39 @@ const A4_INPUT_ID = 'a4-input'
 // What the tuner is, in two sentences. It is used twice: as the line under
 // the tuner on the home page, and as that page's description for search
 // engines and link previews (`pageDescription` below), so the two cannot
-// drift apart.
+// drift apart. The web app manifest says the same sentence a third time
+// (public/manifest.webmanifest), and src/site.test.ts holds it to this one.
 const TUNER_TEXT =
   'OK Tuner is a free chromatic instrument tuner that works in the browser. Designed for guitar, bass, ukulele and other stringed instruments.'
+
+// The words on the control that puts the site on a phone's home screen,
+// and the name of the note it opens on an iPhone. They are Apple's own
+// words for the item in its Share menu, and Chrome on Android uses nearly
+// the same ("Add to Home screen").
+const ADD_TO_HOME_SCREEN = 'Add to Home Screen'
+// The id of the note's heading, which the note is named by.
+const INSTALL_NOTE_TITLE_ID = 'install-note-title'
+// The steps on an iPhone or iPad, kept as data like the how-to page's
+// tips. No page can start this there, in any browser, so the person does
+// it by hand (the design, "What the sources say").
+//
+// The words have to hold for every browser on iOS, and for more than one
+// version of Safari. Each browser has a Share button, in a different
+// place: Chrome's is in the address bar, and Safari's is in its toolbar
+// or, in its compact layout, inside a menu button beside the address.
+// Apple's own guide calls that button "More" for iOS 26 and "Page Menu"
+// for iOS 27, so the step names neither. The item itself is called the
+// same in all of them.
+const INSTALL_STEPS: ReadonlyArray<string> = [
+  'Tap Share in your browser. If you see no Share button, look in the menu beside the address.',
+  `Scroll down the list and tap ${ADD_TO_HOME_SCREEN}.`,
+  'Tap Add.',
+]
+// For when the Share list has no such item. In Safari it can be switched
+// off, and is switched on again under "Edit Actions" at the end of the
+// list (Apple's guide says so). A browser built into another app may not
+// offer it at all, nor does any browser but Safari before iOS 16.4.
+const INSTALL_FALLBACK = `If ${ADD_TO_HOME_SCREEN} is not in the list, look under Edit Actions at its end, or open this page in Safari.`
 
 // DISPLAY
 
@@ -580,9 +617,10 @@ export const view = (model: Model, h: HtmlBuilder<Message>): Document => ({
 })
 
 // The tuner's page: its heading, the tuner, and under it two sentences
-// about what this is and a link to the how-to page. The tuner comes first:
-// it is what a visitor came for, and on a phone it is on screen at once.
-// The how-to text itself was here until it moved to a page of its own.
+// about what this is and a row of links: the how-to page and, on a phone
+// that can use it, "Add to Home Screen". The tuner comes first: it is what
+// a visitor came for, and on a phone it is on screen at once. The how-to
+// text itself was here until it moved to a page of its own.
 //
 // The heading is there and not shown. Every page has one `<h1>` that names
 // it, for a screen reader's list of headings and as the place focus moves
@@ -591,25 +629,254 @@ export const view = (model: Model, h: HtmlBuilder<Message>): Document => ({
 // Tailwind's `sr-only` class: in the page, read out, and off screen.
 //
 // The link is an ordinary `<a>` (src/page/link.ts), and `howToRouter()`
-// builds its path, `/how-to`. It sits inside the paragraph, in a `<span>`
-// drawn as a block so that it starts a line of its own.
+// builds its path, `/how-to`.
+//
+// The row is a `<div>` after the paragraph, laid out with flexbox: the
+// link, then the control to its right, with a gap between. The control is
+// not there in the page as the build draws it, and on most devices never
+// arrives. When it does, it takes its place at the end of a row that is
+// already as tall as a line of text, so nothing under the row moves. The
+// row wraps (`flex-wrap`) if a window is ever too narrow for both. At 320
+// pixels it is not: the two need 257 of the 288 there are.
+//
+// The row is not inside the `<p>`, where the link used to be. The note
+// that the control opens on an iPhone is a block with a heading and a
+// list, which a paragraph may not contain.
+//
+// `data-tuner-links` is for the tests and the browser checks to find the
+// row by.
 const tunerPageView = (model: Model, h: HtmlBuilder<Message>): Html =>
   h.div(
     [],
     [
       h.h1([...pageHeadingAttributes(h), h.Class('sr-only')], ['Tuner']),
       tunerView(model, h),
-      h.p(
-        [h.Class('mt-7 mb-5 max-w-[600px]')],
+      h.p([h.Class('mt-7 max-w-[600px]')], [TUNER_TEXT]),
+      h.div(
         [
-          TUNER_TEXT,
-          h.span(
-            [h.Class('block mt-5 text-[0.9em] text-blue-200')],
-            [textLink(howToRouter(), 'Instructions', h)],
+          h.DataAttribute('tuner-links', ''),
+          h.Class(
+            'mt-5 mb-5 flex max-w-[600px] flex-wrap items-baseline gap-x-6 gap-y-2 text-[0.9em] text-blue-200',
           ),
+        ],
+        [
+          textLink(howToRouter(), 'Instructions', h),
+          installControlView(model, h),
         ],
       ),
     ],
+  )
+
+// ADD TO HOME SCREEN
+
+// The control that puts the site on a phone's home screen, drawn from the
+// one field of the Model that says what it can do (`InstallOffer` in
+// src/install.ts). `InstallOffer.match` is the union's exhaustive matcher:
+// one handler for each of the four states, and a compile error here if a
+// fifth is added.
+//
+//   Unavailable  nothing is drawn. `h.empty` is how a view says so. This
+//                is the state of the first Model, so the page the build
+//                writes has no control in it, and neither has any page on
+//                a desktop.
+//   Promptable   a button that shows the browser's own install prompt.
+//   Prompting    the same button while that prompt is open, disabled.
+//   Explainable  a button that opens a note with the steps (an iPhone).
+//
+// Each arm is a named view function. Foldkit gives the output of each view
+// function an identity of its own, so when the state changes the old
+// button is taken out and the new one put in, and nothing of the one
+// lingers in the other (FOLDKIT.md, "View").
+//
+// The view does not ask what the device is. It has no way to: a view is
+// given the Model and the builder, and the answer was put in the Model by
+// a Command (`DetectInstallOffer` in src/main.ts).
+const installControlView = (model: Model, h: HtmlBuilder<Message>): Html =>
+  InstallOffer.match(model.installOffer, {
+    Unavailable: () => h.empty,
+    Promptable: () => installPromptView(false, h),
+    Prompting: () => installPromptView(true, h),
+    Explainable: () => installNoteView(model, h),
+  })
+
+// The look of the control: a button drawn like the text links beside it,
+// since that is the company it keeps. `LINK_CLASS` (src/page/link.ts) is
+// the look of those links. A `<button>` in this project already has no
+// border and no ground, and takes the font and colour of the text around
+// it (Tailwind's base styles), so the link's classes are all it needs.
+//
+// In the row, the button and the link are each as tall as a line of the
+// row's text, a little over 24 pixels, which is the least a control
+// pressed with a finger should be (WCAG 2.2, 2.5.8).
+//
+// It is a button and not a link because it does something here, where a
+// link goes somewhere. A screen reader says which, and the keyboard
+// follows: a button answers to Space as well as Enter.
+const INSTALL_CONTROL_CLASS = LINK_CLASS
+
+// The control where the browser lets a page start the installation: Chrome,
+// Edge and Samsung Internet on Android.
+//
+// `Button` from `@foldkit/ui` is the same helper as the On / Off button's.
+// A press dispatches `ClickedAddToHomeScreen`, a fact, and `update`
+// answers with the Command that calls the browser's `prompt()`. Nothing
+// here calls it: the view could not, and does not hold the event.
+//
+// While the browser's prompt is open the button is disabled, as the On /
+// Off button is while the tuner is starting: Button then leaves the click
+// handler off and marks the button `aria-disabled="true"`, so a second
+// press sends nothing. It stays in the page meanwhile, so that the focus
+// has somewhere to be when the prompt closes. The cursor is chosen here,
+// because Button does not use the native `disabled` attribute and a
+// browser would otherwise go on showing a pointing hand.
+const installPromptView = (
+  isPrompting: boolean,
+  h: HtmlBuilder<Message>,
+): Html =>
+  Button.view(
+    {
+      onClick: Message.ClickedAddToHomeScreen(),
+      isDisabled: isPrompting,
+      toView: attributes =>
+        h.button(
+          [
+            ...attributes.button,
+            h.Class(
+              `${INSTALL_CONTROL_CLASS} ${isPrompting ? 'cursor-default' : 'cursor-pointer'}`,
+            ),
+          ],
+          [ADD_TO_HOME_SCREEN],
+        ),
+    },
+    h,
+  )
+
+// The control on an iPhone or iPad, where no page can start the
+// installation: a button that opens a short note saying how.
+//
+// It is a Popover from `@foldkit/ui`, embedded exactly as the settings
+// menu is (`settingsMenuView`, which explains `h.submodel`, the bundles of
+// attributes and the Mounts). The Popover brings what the note needs:
+//   - the button says whether the note is open (`aria-expanded`), and a
+//     second press closes it;
+//   - on opening, focus moves into the panel, which is how a screen reader
+//     comes to read it. The panel's Mount does that, once it has placed
+//     the panel;
+//   - Escape closes it, and so does a tap anywhere outside it, which lands
+//     on the backdrop;
+//   - on closing, focus goes back to the button (the Popover's
+//     `FocusButton` Command).
+// Its state, open or closed, is the Popover's own Model, `installNote`.
+//
+// Two things differ from the settings menu.
+//
+// The button has visible words, so it takes no `ariaLabel`: its name is
+// what is on it (AGENTS.md, "Screen readers and keyboard").
+//
+// And the panel stays where it is drawn: `portal: false` in the anchor.
+// By default a Popover moves its open panel to the start of `<body>`, so
+// that no ancestor can clip it. That is what made Tab in the settings
+// menu jump to the top of the page, and what leaves that menu outside
+// every landmark. Nothing round this row clips, so the note does not need
+// moving, and left in place it follows its button in the document: Tab
+// goes from the button to the note, to Close, and on to the footer, with
+// no handler of ours, and the note is inside `<main>`. (Tabbing out of the
+// panel closes it, which is the Popover's doing.) The backdrop is still
+// moved, by its own Mount: it is an empty layer over the whole window.
+//
+// `placement: 'top-start'` opens the note above the button with their left
+// edges in line, over the paragraph and not over the footer. The Popover
+// flips it below when there is no room above, and `padding` keeps it 16
+// pixels inside the window's edges. `gap` is the space between the button
+// and the note.
+const installNoteView = (model: Model, h: HtmlBuilder<Message>): Html =>
+  h.submodel({
+    slotId: model.installNote.id,
+    model: model.installNote,
+    view: Popover.view,
+    viewInputs: {
+      anchor: { placement: 'top-start', gap: 8, padding: 16, portal: false },
+      toView: ({ button, panel, backdrop, isVisible }) =>
+        // `relative` makes this wrapper what the panel is positioned
+        // against.
+        h.div(
+          [h.Class('relative')],
+          [
+            h.button(
+              [...button, h.Class(`${INSTALL_CONTROL_CLASS} cursor-pointer`)],
+              [ADD_TO_HOME_SCREEN],
+            ),
+            // As in the settings menu: zero or two more children, in the
+            // page only while the note is open, with the same z-index
+            // classes (`tuningPickerView` explains them).
+            ...(isVisible
+              ? [
+                  h.div([...backdrop, h.Class('fixed inset-0 z-10')]),
+                  // The panel can take focus, and focus is put on it when
+                  // it opens, so it has a role and a name. `dialog` is the
+                  // role of a window over the page that holds something to
+                  // read or do. It is named by its own heading
+                  // (`aria-labelledby`), so a screen reader that lands on
+                  // it says "Add to Home Screen, dialog". It is not a
+                  // modal one: the page behind it can still be reached.
+                  //
+                  // The width is 18rem, or the window less a margin on a
+                  // phone narrower than that, so the note fits 320 pixels.
+                  h.div(
+                    [
+                      ...panel,
+                      h.Role('dialog'),
+                      h.AriaLabelledBy(INSTALL_NOTE_TITLE_ID),
+                      h.Class(
+                        'z-20 w-72 max-w-[calc(100vw-2rem)] rounded-md bg-oxford px-4 pt-3 pb-4 text-[14px] leading-snug text-blue-100/90 shadow-lg shadow-oxford-950',
+                      ),
+                    ],
+                    [
+                      h.h2(
+                        [h.Id(INSTALL_NOTE_TITLE_ID), h.Class('font-semibold')],
+                        [ADD_TO_HOME_SCREEN],
+                      ),
+                      // An ordered list: the steps are done in order, and
+                      // a screen reader says "1 of 3". Not keyed, because
+                      // the list never changes.
+                      h.ol(
+                        [h.Class('mt-2 list-decimal space-y-1 pl-5')],
+                        Array.map(INSTALL_STEPS, step => h.li([], [step])),
+                      ),
+                      h.p([h.Class('mt-3')], [INSTALL_FALLBACK]),
+                      installNoteCloseView(h),
+                    ],
+                  ),
+                ]
+              : []),
+          ],
+        ),
+    },
+    toParentMessage: message => Message.GotInstallNoteMessage({ message }),
+  })
+
+// The note's Close button: the way out for someone who does not know that
+// Escape or a tap outside would do. It is our markup inside the Popover's
+// panel, so its Message is ours, `ClickedCloseInstallNote`, and `update`
+// closes the note with the Popover's own `close`
+// (`foldInstallNoteClose` in src/main.ts): the note ends as it does with
+// Escape, and focus returns to the control.
+const installNoteCloseView = (h: HtmlBuilder<Message>): Html =>
+  Button.view(
+    {
+      onClick: Message.ClickedCloseInstallNote(),
+      toView: attributes =>
+        h.button(
+          [
+            ...attributes.button,
+            h.Class(
+              'mt-3 cursor-pointer rounded-md border border-blue-100/20 bg-blue-300/5 px-3 py-1 hover:bg-blue-300/15',
+            ),
+          ],
+          ['Close'],
+        ),
+    },
+    h,
   )
 
 // The grey pedal body and everything on it.

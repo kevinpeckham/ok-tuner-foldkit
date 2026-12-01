@@ -23,6 +23,7 @@ import {
   renderApplication,
   renderDocument,
 } from './entry.server'
+import { MANIFEST_PATH, SITE_NAME, THEME_COLOR } from './site'
 
 // What the plugin hands `renderDocument` in a build: the addresses of the
 // built script and stylesheet. These stand in for them.
@@ -224,6 +225,23 @@ describe('the tuner page, as the build writes it', () => {
 
   // The first Model is the same for every visitor, so the page in the file
   // shows the default tuning. A saved one replaces it in the browser.
+  // The control that puts the site on a phone's home screen is for some
+  // devices only, and the build has no device to ask: `init` says there is
+  // nothing to offer, and a Command finds out in the browser. So the file
+  // has the row the control will join, with the link to the how-to page in
+  // it, and no control. A browser never shows one and then takes it away.
+  test('has the row of links, and no Add to Home Screen control', async () => {
+    const html = await documentAt('/')
+    const row =
+      /<div[^>]*data-tuner-links[^>]*>(?:(?!<\/div>)[^])*<\/div>/.exec(html)
+
+    expect(row?.[0]).toContain('href="/how-to"')
+    expect(row?.[0]).toContain('Instructions')
+    expect(row?.[0]).not.toContain('<button')
+    expect(html).not.toContain('Add to Home Screen')
+    expect(html).not.toContain('install-note')
+  })
+
   test('shows the default tuning', async () => {
     expect(await documentAt('/')).toContain('Guitar - Standard')
   })
@@ -386,6 +404,42 @@ describe('every document', () => {
     expect(DOCUMENT_HEAD).toContain('href="/favicon-48.png"')
     expect(DOCUMENT_HEAD).toContain('href="/apple-touch-icon.png"')
     expect(html).toContain(DOCUMENT_HEAD)
+  })
+
+  // What makes the site installable, as far as a page's head goes.
+  //   manifest          where the web app manifest is. A browser fetches
+  //                     it from this link, on every page.
+  //   theme-color       the colour a phone's browser gives its own bars
+  //                     round the page: the page's ground.
+  //   apple-mobile-web-app-title
+  //                     the name iOS puts under the tile. Without it iOS
+  //                     takes the page's title, which is long.
+  test('links the manifest, and gives the theme colour and the name for a tile', async () => {
+    expect(DOCUMENT_HEAD).toContain(
+      `<link rel="manifest" href="${MANIFEST_PATH}" />`,
+    )
+    expect(DOCUMENT_HEAD).toContain(
+      `<meta name="theme-color" content="${THEME_COLOR}" />`,
+    )
+    expect(DOCUMENT_HEAD).toContain(
+      `<meta name="apple-mobile-web-app-title" content="${SITE_NAME}" />`,
+    )
+  })
+
+  // Two older tags are left out on purpose. `apple-mobile-web-app-capable`
+  // is deprecated: the manifest's `display` does its job, and with the tag
+  // a browser that fails to load the manifest falls back to an app that
+  // ignores where it should start. `apple-mobile-web-app-status-bar-style`
+  // is documented to do nothing without the first.
+  test('carries neither of the deprecated Apple tags', () => {
+    expect(DOCUMENT_HEAD).not.toContain('apple-mobile-web-app-capable')
+    expect(DOCUMENT_HEAD).not.toContain('apple-mobile-web-app-status-bar-style')
+  })
+
+  // Every file the build writes has the same head, the 404 page included:
+  // a browser reads the manifest link from whichever page it is on.
+  test.each(prerenderPaths)('%s carries the whole head', async path => {
+    expect(await documentAt(path)).toContain(DOCUMENT_HEAD)
   })
 
   // `lang` comes from `renderDocument`. The script and the stylesheet come

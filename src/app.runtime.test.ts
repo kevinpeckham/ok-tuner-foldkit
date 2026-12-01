@@ -13,7 +13,10 @@
 //   4. the readings Subscription: a reading every 50 ms while the tuner is
 //      listening, and the microphone reported lost when its track has ended;
 //   5. a crash while the tuner listens: the runtime releases nothing, and
-//      the crash hook closes the microphone.
+//      the crash hook closes the microphone;
+//   6. the "Add to Home Screen" control: the browser's install event caught
+//      by a Subscription, the control appearing, `prompt()` called by a
+//      Command, and on an iPhone the note opening and taking the focus.
 //
 // WHY THE OTHER TESTS CANNOT
 //
@@ -66,6 +69,7 @@ import { Runtime } from 'foldkit'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 
 import * as Crash from './crash'
+import { installPromptsLayer } from './install'
 import {
   Message,
   Model,
@@ -110,6 +114,10 @@ const boot = (crash?: Runtime.CrashConfig<Model, Message>): void => {
     view,
     managedResources,
     subscriptions,
+    // The service that keeps the browser's install event, as in
+    // `src/entry.ts`. Each app a test starts builds its own from this
+    // Layer, so no event is carried from one test to the next.
+    resources: installPromptsLayer,
     // The same two lines as in `src/entry.ts`.
     routing: {
       onUrlRequest: request => Message.ClickedLink({ request }),
@@ -182,9 +190,9 @@ const click = (element: Element): MouseEvent => {
 
 // Starts the app and waits until it is running. The page is first drawn
 // with the On / Off button disabled (the tuner is `Booting`), and the
-// button comes alive when the Command that `init` returned has read the
-// saved preferences. So an enabled button also shows that the runtime runs
-// Commands.
+// button comes alive when LoadPreferences, one of the two Commands that
+// `init` returned, has read the saved preferences. So an enabled button
+// also shows that the runtime runs Commands.
 const start = async (
   crash?: Runtime.CrashConfig<Model, Message>,
 ): Promise<void> => {
@@ -550,5 +558,243 @@ describe('a crash while the tuner listens', () => {
     expect(microphone.stop).not.toHaveBeenCalled()
     expect(microphone.close).not.toHaveBeenCalled()
     expect(microphone.track.readyState).toBe('live')
+  })
+})
+
+// The "Add to Home Screen" control, with a running runtime. `update`'s part
+// is pinned in `src/story.test.ts` and the view's in `src/scene.test.ts`,
+// both with every Message sent by hand. Here nothing is sent by hand. The
+// test fires the browser's event at the window, as Chrome on Android would,
+// and the runtime does the rest: the Subscription catches the event and
+// keeps it, `update` asks for the device to be looked at, the Command reads
+// the stand-in browser, the control is drawn, a click returns the Command
+// that calls `prompt()`, and the answer takes the control away again.
+describe('add to home screen', () => {
+  const ANDROID_CHROME =
+    'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Mobile Safari/537.36'
+  const IPHONE_SAFARI =
+    'Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Mobile/15E148 Safari/604.1'
+
+  // Makes the page's browser a device of the test's choosing, in the two
+  // places the app looks: `navigator`, and the media query that says
+  // whether the main pointer is a finger. happy-dom's own answers describe
+  // a desktop.
+  const pretendToBe = (
+    device: Readonly<{ userAgent: string; isCoarsePointer: boolean }>,
+  ): void => {
+    vi.stubGlobal('navigator', {
+      userAgent: device.userAgent,
+      maxTouchPoints: device.isCoarsePointer ? 5 : 0,
+    })
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: query === '(pointer: coarse)' && device.isCoarsePointer,
+      media: query,
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+    }))
+  }
+
+  // The browser's install event, with a `prompt()` that records its calls
+  // and a `userChoice` the test settles when it likes. A real one is made
+  // by the browser and cannot be constructed, so this is an ordinary
+  // event, cancelable as the real one is, with the two members added.
+  //
+  // The Promise's `resolve` is handed out through `settle`, an object made
+  // first, so that the test can answer the prompt from outside it.
+  const installEvent = () => {
+    const prompt = vi.fn(() => Promise.resolve())
+    const settle: { answer: (choice: { outcome: string }) => void } = {
+      answer: () => undefined,
+    }
+    const userChoice = new Promise<{ outcome: string }>(resolve => {
+      settle.answer = resolve
+    })
+    const event = Object.assign(
+      new Event('beforeinstallprompt', { cancelable: true }),
+      { prompt, userChoice },
+    )
+
+    return {
+      event,
+      prompt,
+      answer: (choice: { outcome: string }) => settle.answer(choice),
+    }
+  }
+
+  const controls = (): ReadonlyArray<HTMLElement> =>
+    [...document.querySelectorAll<HTMLElement>('button')].filter(
+      candidate => candidate.textContent === 'Add to Home Screen',
+    )
+
+  const control = (): HTMLElement => {
+    const [maybeControl] = controls()
+    if (maybeControl === undefined) {
+      throw new Error(`No Add to Home Screen control. Page: ${bodyText()}`)
+    }
+    return maybeControl
+  }
+
+  test('an Android phone: the browser’s event brings the control, a press calls prompt() once, and the answer takes it away', async () => {
+    pretendToBe({ userAgent: ANDROID_CHROME, isCoarsePointer: true })
+    await start()
+    // Running, on a phone, and nothing to offer yet: the browser has not
+    // spoken.
+    expect(controls()).toHaveLength(0)
+
+    const first = installEvent()
+    window.dispatchEvent(first.event)
+
+    // The Subscription cancelled the event inside its dispatch, which is
+    // what keeps Chrome's own banner away.
+    expect(first.event.defaultPrevented).toBe(true)
+    await eventually(() => {
+      expect(controls()).toHaveLength(1)
+    })
+    // It sits beside the link to the how-to page, in the same row.
+    expect(control().parentElement).toBe(
+      linkNamed('Instructions').parentElement,
+    )
+    expect(first.prompt).not.toHaveBeenCalled()
+
+    click(control())
+
+    await eventually(() => {
+      expect(first.prompt).toHaveBeenCalledTimes(1)
+    })
+    // The prompt is open and unanswered: the control is still there, and
+    // disabled. A second press sends nothing, so `prompt()` is not called
+    // again.
+    await eventually(() => {
+      expect(control().getAttribute('aria-disabled')).toBe('true')
+    })
+    click(control())
+    await pause(50)
+    expect(first.prompt).toHaveBeenCalledTimes(1)
+
+    first.answer({ outcome: 'dismissed' })
+
+    await eventually(() => {
+      expect(controls()).toHaveLength(0)
+    })
+    expect(first.prompt).toHaveBeenCalledTimes(1)
+
+    // Chrome fires the event again after a dismissal. The control comes
+    // back, and a press now uses the new event, not the spent one.
+    const second = installEvent()
+    window.dispatchEvent(second.event)
+
+    await eventually(() => {
+      expect(controls()).toHaveLength(1)
+    })
+    click(control())
+    await eventually(() => {
+      expect(second.prompt).toHaveBeenCalledTimes(1)
+    })
+    expect(first.prompt).toHaveBeenCalledTimes(1)
+
+    second.answer({ outcome: 'accepted' })
+
+    await eventually(() => {
+      expect(controls()).toHaveLength(0)
+    })
+  })
+
+  // `appinstalled` is the other event the Subscription listens for. It
+  // fires however the app was installed, here from the browser's own menu
+  // while the control sat unused.
+  test('an Android phone: being installed takes the control away', async () => {
+    pretendToBe({ userAgent: ANDROID_CHROME, isCoarsePointer: true })
+    await start()
+    const offered = installEvent()
+    window.dispatchEvent(offered.event)
+    await eventually(() => {
+      expect(controls()).toHaveLength(1)
+    })
+
+    window.dispatchEvent(new Event('appinstalled'))
+
+    await eventually(() => {
+      expect(controls()).toHaveLength(0)
+    })
+    expect(offered.prompt).not.toHaveBeenCalled()
+  })
+
+  // Chrome fires the same event on a desktop. The event is caught and
+  // cancelled all the same, and the look at the device finds a mouse: no
+  // control. Desktop Chrome has an install icon of its own in the address
+  // bar. The sources say only that cancelling the event stops the banner
+  // on a phone, so the icon should stay: that was not seen here, where
+  // Chrome runs with no window.
+  test('a desktop: the same event brings no control', async () => {
+    await start()
+
+    const offered = installEvent()
+    window.dispatchEvent(offered.event)
+
+    expect(offered.event.defaultPrevented).toBe(true)
+    await pause(100)
+    expect(controls()).toHaveLength(0)
+  })
+
+  // An iPhone, where no event will ever come: the first look at the
+  // device, a Command that `init` returned, is what brings the control.
+  // Pressing it opens the note. The Popover's Mount places the note's
+  // panel and moves the focus into it, and closing hands the focus back,
+  // both for real here: happy-dom has a `document.activeElement`.
+  test('an iPhone: the control opens a note that takes the focus, and Close gives it back', async () => {
+    pretendToBe({ userAgent: IPHONE_SAFARI, isCoarsePointer: true })
+    await start()
+    await eventually(() => {
+      expect(controls()).toHaveLength(1)
+    })
+    expect(control().getAttribute('aria-expanded')).toBe('false')
+    expect(document.querySelector('[role="dialog"]')).toBeNull()
+
+    click(control())
+
+    await eventually(() => {
+      expect(document.querySelector('[role="dialog"]')).not.toBeNull()
+    })
+    const note = document.querySelector<HTMLElement>('[role="dialog"]')
+    expect(control().getAttribute('aria-expanded')).toBe('true')
+    expect(note?.textContent).toContain('Tap Share in your browser.')
+    // The note is still where it was drawn: in the row, inside `<main>`,
+    // and not moved to the start of the document as the settings menu's
+    // panel is.
+    expect(note?.closest('main')).not.toBeNull()
+    expect(note?.closest('[data-tuner-links]')).not.toBeNull()
+    await eventually(() => {
+      expect(document.activeElement).toBe(note)
+    })
+
+    const maybeClose = [...(note?.querySelectorAll('button') ?? [])].find(
+      candidate => candidate.textContent === 'Close',
+    )
+    if (maybeClose === undefined) {
+      throw new Error('No Close button in the note.')
+    }
+    click(maybeClose)
+
+    await eventually(() => {
+      expect(document.querySelector('[role="dialog"]')).toBeNull()
+    })
+    await eventually(() => {
+      expect(document.activeElement).toBe(control())
+    })
+    expect(control().getAttribute('aria-expanded')).toBe('false')
+  })
+
+  // The same iPhone with the page already opened from the home screen:
+  // `navigator.standalone` is how iOS says so. There is nothing to offer.
+  test('an iPhone running from the home screen: no control', async () => {
+    vi.stubGlobal('navigator', {
+      userAgent: IPHONE_SAFARI,
+      maxTouchPoints: 5,
+      standalone: true,
+    })
+    await start()
+
+    await pause(100)
+    expect(controls()).toHaveLength(0)
   })
 })

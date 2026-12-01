@@ -10,7 +10,8 @@ It is a port of the tuner in Stem Shovel, written to learn Foldkit. Live at <htt
 - `src/tuning.ts`, `src/preferences.ts`: the tunings (guitar, bass, ukulele, mandolin and banjo, and Chromatic for anything else), and the tuning and A4 saved in `localStorage`.
 - `src/intonation.ts`: the one rule for flat, in tune and sharp, and what the tuner says aloud to a screen reader: the note and its state, once they have held steady for a third of a second.
 - `src/microphone.ts`: opening and closing the microphone, reading one measurement, and closing whatever is still open when the app crashes.
-- `src/main.ts`: the Model, Messages, `update`, the microphone as a managed resource, the 50 ms readings as a subscription, and one Mount, on the A4 field.
+- `src/install.ts`: what the "Add to Home Screen" control can offer on this device, the rule that decides it, and the service that keeps the browser's install event until it is used.
+- `src/main.ts`: the Model, Messages, `update`, the microphone as a managed resource, three subscriptions (the 50 ms readings, and the browser's two install events), and one Mount, on the A4 field.
 - `src/entry.server.ts`: how the build writes each page as an HTML file. `src/entry.ts` is the browser's half, which takes that HTML over.
 - `src/route.ts`: the pages as routes: the tuner at `/`, "How to Use the Tuner" at `/how-to`, "Built with" at `/built-with`, "Privacy" at `/privacy`, and a not-found page.
 - `src/sentry.ts`: everything that touches the Sentry SDK. `src/instrument.ts` starts it before the rest of the app loads.
@@ -26,11 +27,11 @@ The design and the implementation plan are in `docs/superpowers/`. Gotchas, and 
 The source is commented for someone learning Foldkit: each file opens with what it is and where it sits, and each declaration says what it does. A good order:
 
 1. `src/entry.ts`: how the app is handed to the Foldkit runtime in the browser. Then `src/entry.server.ts`: how the same app is drawn into HTML files by the build.
-2. `src/main.ts`: the Model, the Messages, `update`, Commands, a Mount, the managed resource and the subscription. Most of Foldkit is here.
+2. `src/main.ts`: the Model, the Messages, `update`, Commands, a Mount, the managed resource and the subscriptions. Most of Foldkit is here.
 3. `src/route.ts`: routing, in one short file. Read it with the ROUTING part of the header of `main.ts`.
 4. `src/view.ts`, then `src/page/`: how the Model becomes the page, and how the page sends Messages.
 5. `src/story.test.ts` and `src/scene.test.ts`: how `update` and the view are tested. Then `src/app.runtime.test.ts`: the whole app started in a test, for what only a running runtime does (a link followed, the microphone opened and read).
-6. `src/microphone.ts`, `src/pitch.ts`, `src/intonation.ts`, `src/tuning.ts`, `src/preferences.ts`, `src/sentry.ts`: the parts Foldkit calls into. `src/intonation.ts` is short, and shows a piece of state that had to go in the Model: what a screen reader was last told.
+6. `src/microphone.ts`, `src/pitch.ts`, `src/intonation.ts`, `src/tuning.ts`, `src/preferences.ts`, `src/install.ts`, `src/sentry.ts`: the parts Foldkit calls into. `src/intonation.ts` is short, and shows a piece of state that had to go in the Model: what a screen reader was last told. `src/install.ts` shows the opposite, a live browser object that cannot go in the Model, kept in a service the runtime owns. Read it with ADD TO HOME SCREEN in `src/main.ts`: a browser event caught by a Subscription, a Command that waits for a person's answer, and a tagged union for what the page may offer.
 7. `src/crash.ts`: what Foldkit does when the app crashes, and what still works on a page whose runtime has stopped. `src/crash.runtime.test.ts` shows it with a runtime that really crashes.
 8. `vite.config.ts`, `.env.schema`: the build.
 
@@ -48,6 +49,7 @@ bun run format
 bun run build      # writes dist/client (the site) and dist/server
 bun run preview    # serves dist/client; open /how-to/ with the trailing slash
 bun run og:image   # retakes public/og-image.png (needs 1Password access)
+bun run icons      # redraws the home-screen icons from public/favicon.svg (needs Chrome)
 ```
 
 The microphone needs a secure origin: `localhost` or HTTPS.
@@ -97,6 +99,14 @@ Reports are sent only from the project's own hosts, listed in `src/sentry.ts`, a
 ## Search engines and link previews
 
 The live site is public. Each page has a canonical address, a description and Open Graph tags, written into its HTML by `src/entry.server.ts`; `public/sitemap.xml` and `public/robots.txt` are served as they are. The preview picture, `public/og-image.png`, is a screenshot of the home page taken through [Browserless](https://www.browserless.io) by `bun run og:image`. Only `www.oktuner.com` is indexed: `vercel.json` marks every other host `noindex`, and sets the Content Security Policy and the other security headers.
+
+## Home screen
+
+The site can be installed on a phone: a tile on the home screen that opens the tuner in a window of its own. `public/manifest.webmanifest` gives the name, the colours, the start address and the icons, and every page's head links to it. The icons in it are drawn from `public/favicon.svg` by `bun run icons`.
+
+On the home page, a control called "Add to Home Screen" appears beside "Instructions" on a phone or tablet, when it can do something. In Chrome, Edge and Samsung Internet on Android it shows the browser's own install prompt. On an iPhone or iPad, where no page can start that, it opens a note with the steps. Everywhere else there is no control. `src/install.ts` has the rule.
+
+It needs the network every time it opens: there is no service worker yet. Offline use is the next planned change (`docs/backlog.md`). None of this has been tried on a real phone: `FINDINGS.md`, "What is still untried on a real phone", is the list.
 
 ## Deployment
 

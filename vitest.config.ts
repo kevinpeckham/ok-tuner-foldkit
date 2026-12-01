@@ -6,8 +6,9 @@
 // tests never contact 1Password and need no `.env.local` (the Sentry design,
 // "Varlock and 1Password").
 //
-// The code is Foldkit's starter template, unchanged: the file of the same
-// name in `repos/foldkit/packages/create-foldkit-app/templates/base/`.
+// The code is Foldkit's starter template, with one addition, the `css`
+// option: the file of the same name in
+// `repos/foldkit/packages/create-foldkit-app/templates/base/`.
 //
 // What the tests are. Foldkit's `update` and view are pure functions, so its
 // two test styles need no browser and no running app (FOLDKIT.md,
@@ -51,6 +52,14 @@ export default defineConfig({
     // Files run before each test file. This one registers Foldkit's Scene
     // matchers: see `src/vitest-setup.ts`.
     setupFiles: ['./src/vitest-setup.ts'],
+    // Vitest gives a test an empty string for any stylesheet it imports,
+    // because a test has no use for styles. That includes a stylesheet
+    // imported as text (`?raw`), which is not what `?raw` means anywhere
+    // else. `src/site.test.ts` reads one colour out of `src/styles.css`
+    // that way, to hold the manifest's colour to the page's, so that one
+    // import is let through. Nothing is compiled: `?raw` is the file's
+    // text, and no test imports the stylesheet as a stylesheet.
+    css: { include: [/\/src\/styles\.css\?raw$/] },
     server: {
       deps: {
         // By default Vitest leaves packages in `node_modules` to Node to

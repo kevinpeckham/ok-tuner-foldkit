@@ -53,7 +53,7 @@ import {
   tunerRouter,
   urlToAppRoute,
 } from './route'
-import { OG_IMAGE_URL, SITE_NAME } from './site'
+import { MANIFEST_PATH, OG_IMAGE_URL, SITE_NAME, THEME_COLOR } from './site'
 import { pageDescription, view } from './view'
 
 // The site's pages, by path. The paths come from the routers in
@@ -103,11 +103,33 @@ export const prerenderPaths: ReadonlyArray<string> = [
 // What every page carries in its `<head>` besides what Foldkit puts there.
 // Foldkit's document already has the character set, the viewport, the
 // page's title, its canonical address, the stylesheet and the script. These
-// are ours: the site icon, three ways. The files are in public/, which Vite
-// copies into the output as they are. The SVG is for browsers that accept
-// an SVG icon and the 48px PNG for those that do not. The apple-touch-icon
-// is what a phone's home screen shows (FINDINGS.md, "An SVG that a browser
-// draws inline can still fail as an image").
+// are ours.
+//
+// The site icon, three ways. The files are in public/, which Vite copies
+// into the output as they are. The SVG is for browsers that accept an SVG
+// icon and the 48px PNG for those that do not. The apple-touch-icon is
+// what an iPhone's home screen shows: iOS prefers it to the icons in the
+// manifest (FINDINGS.md, "An SVG that a browser draws inline can still
+// fail as an image").
+//
+// Then what makes the site installable on a phone, as far as the head
+// goes. The rest is the manifest itself and its icons, in public/.
+//   manifest     the address of the web app manifest. A browser fetches it
+//                from here, and Chrome on Android will not offer to
+//                install a site without one.
+//   theme-color  the colour for the browser's own bars round the page, and
+//                for the bar over the installed app: the page's ground.
+//   apple-mobile-web-app-title
+//                the name iOS puts under the tile. Apple documents that
+//                iOS otherwise uses the page's title, and ours is long.
+//
+// Two older tags are left out on purpose. `apple-mobile-web-app-capable`
+// once asked iOS to open the site in a window of its own. The manifest's
+// `display` says that now, and iOS honours it. With the tag present, a
+// browser that could not load the manifest would still open a window, one
+// that ignores the manifest's start address. `apple-mobile-web-app-status-
+// bar-style` is documented to do nothing without the first. The design
+// names the source for each statement.
 //
 // This is HTML written as a string, and it is put into the page as it
 // stands. It must only ever hold text written here, never anything taken
@@ -117,6 +139,9 @@ export const DOCUMENT_HEAD = [
   '<link rel="icon" href="/favicon-48.png" type="image/png" sizes="48x48" />',
   '<link rel="icon" href="/favicon.svg" type="image/svg+xml" />',
   '<link rel="apple-touch-icon" href="/apple-touch-icon.png" />',
+  `<link rel="manifest" href="${MANIFEST_PATH}" />`,
+  `<meta name="theme-color" content="${THEME_COLOR}" />`,
+  `<meta name="apple-mobile-web-app-title" content="${SITE_NAME}" />`,
 ].join('\n')
 
 // Makes text safe to put inside a double-quoted attribute. Everything that
@@ -198,8 +223,10 @@ export const renderDocument: Server.DocumentRenderer = (application, assets) =>
 //
 // `Server.renderToString` is the build's stand-in for the runtime. It calls
 // `init` with the address, calls `view` with the Model that comes back, and
-// turns the result into HTML. It does not run the Command that `init`
+// turns the result into HTML. It does not run the Commands that `init`
 // returned: Commands run in the browser, after it has taken the page over.
+// So the build needs nothing those Commands need, not even the service one
+// of them asks the runtime for (`resources` in src/entry.ts).
 // The first argument is the same kind of configuration that src/entry.ts
 // gives `Runtime.makeApplication`, cut down to what a single render needs.
 // `routing: {}` says the app has routing, so that `init` is given the
