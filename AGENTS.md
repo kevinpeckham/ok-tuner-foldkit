@@ -50,6 +50,24 @@ The app has routing: the routes are in `src/route.ts`, and the route is a field 
 - **Words that come and go are drawn on the tuner's screen.** The waiting line and the failure line are drawn by `messagesView`, a layer laid over the note and the detail line, which are empty whenever either shows. The screen has a fixed height and the layer takes no room, so the page does not move. A new line of that kind goes in the same layer, and nothing is drawn beside the On / Off button. The layer holds five lines of text. After changing it, or the sentences in `src/microphone.ts`, measure in headless Chrome at 320, 375 and 1280 px: the longest sentence must show whole at 320 px, with a scrollbar taking room as well, and the pedal must be the same height off, waiting and failed (`FINDINGS.md`, "The waiting line and the failure line are on the tuner's screen").
 - **The page works at 320 px wide.** It has no minimum width (`src/layout.test.ts` pins that), because a desktop browser zoomed to 400% is a 320 px window (WCAG 2.1, 1.4.10 Reflow). After changing anything on a page, look at it at 320 px, with scrollbars that take room too: nothing may scroll sideways and no text may be cut short (`FINDINGS.md`, "The page has no minimum width").
 
+### Add to Home Screen
+
+Built in 0.15.0 with no phone to hand. `FINDINGS.md`, "What is still untried on a real phone", lists what a person should check first. The design, with its sources, is `docs/superpowers/specs/2026-11-26-add-to-home-screen-design.md`.
+
+- **What can be offered is one field of the Model, decided by one rule.** `installOffer` is an `InstallOffer` (`src/install.ts`), and `installOfferOf` is the only place that turns facts about a device into one. A new case (a browser, a device, a sign of being installed) is a change to that function and a row in `src/install.test.ts`. Do not test the user agent, the pointer or `display-mode` anywhere else, and never in a view.
+- **The first Model offers nothing.** The build draws the page from it and has no device to ask, so the control must not be in the prerendered HTML (a test in `src/entry.server.test.ts`). Anything about the device arrives by the `DetectInstallOffer` Command.
+- **The control is on the tuner's page only,** in the row with "Instructions", and its arrival must move nothing below it. After changing the row, measure before and after in headless Chrome, at 320 px too.
+- **The browser's install event lives in the `InstallPrompts` service** (`resources` in `src/entry.ts`), never in the Model, a Message or a Command's arguments, which are all Schemas, and never in a module variable, which Foldkit's lint refuses.
+- **It is offered on phones and tablets only,** by the main pointer being coarse. Desktop Chrome has its own install icon. A desktop prompt is not planned.
+- **The manifest is a static file, and `src/site.test.ts` holds every fact in it to the app:** the name (`SITE_NAME`), the description (the home page's sentence, `TUNER_TEXT` in `src/view.ts`), the colours (`THEME_COLOR` in `src/site.ts`, which the test converts again from `--color-oxford-dark` in `src/styles.css`), the start address, and the icon files and their sizes. Change one side and the test says what else to change.
+- **The manifest's `id` and `start_url` never change.** A phone knows the installed app by them, and would take a change for another app.
+- **The icons are drawn by `bun run icons`** from `public/favicon.svg`. Run it again if that file changes, and look at each icon before committing it, the maskable one cut to a circle (`FINDINGS.md`, "Two kinds of icon for a home screen").
+- **The manifest and the icons have fixed names, so they are never under `/assets/`,** which a browser keeps for a year (a test).
+- **No `apple-mobile-web-app-capable` tag.** It is deprecated, and the manifest's `display` does its job.
+- **No service worker.** Offline use is the agreed next change (`docs/backlog.md`), and has decisions of its own. Do not add one as a side effect.
+- **No analytics event for the control or for an installation,** and nothing else that leaves the browser, without asking Kevin: the Privacy page says what leaves.
+- **After changing any of it,** run the browser check (`FINDINGS.md`, "Chrome's own verdict on the manifest, and a real install event with no window"): it asks Chrome itself whether the site is installable, which no test in the suite can.
+
 ### Screen readers and keyboard
 
 Built in 0.8.0 with no screen reader to hand. `FINDINGS.md`, "What is still unheard", lists what a person with one should check first. What is in place rests on these rules:
@@ -104,7 +122,7 @@ The build writes each page as an HTML file (`src/entry.server.ts`), and the brow
 
 - `init` and `view` run in Node during the build. Keep them free of `window`, `document` and `localStorage`, and keep the first Model the same for every visitor: anything read from the browser arrives by a Command, as the saved preferences do.
 - Foldkit marks server rendering experimental. After a Foldkit upgrade, run `SKIP_VARLOCK=1 bun run build`, check that both pages are generated and that `dist/client/how-to/index.html` holds the how-to text, then `bun run preview` and click through before anything else. Open `/how-to/` with the trailing slash: Vite's preview answers `/how-to` with the tuner's file, and the browser quietly rebuilds a page that does not match.
-- Head tags go in `DOCUMENT_HEAD` in `src/entry.server.ts`.
+- Head tags go in `DOCUMENT_HEAD` in `src/entry.server.ts`. The 404 page shares it.
 - **A browser keeps anything under `/assets/` for a year without asking again** (`Cache-Control: public, max-age=31536000, immutable`, a rule in `vercel.json`). That is right only for a file whose name holds a hash of its contents, which is what Vite writes there. Never put a file with a fixed name under `/assets/` (a `public/assets/` folder would): a browser would go on using its first copy. A page must never get that header: it is the page that names the current script. After changing the rules, run the browser check that visits twice (`FINDINGS.md`, "A browser's cache is watched from Chrome's own network events").
 - The 404 page is the app's not-found page, drawn at `NOT_FOUND_PATH` and moved to `dist/client/404.html` by the `build` script in `package.json`. Keep that page the same for every address: it is one file served for all of them.
 - `renderPage` needs a build id that only a real build has. Tests call `renderApplication` with an id of their own (`src/entry.server.test.ts`).
@@ -135,7 +153,7 @@ The build writes each page as an HTML file (`src/entry.server.ts`), and the brow
 
 - `src/pitch.ts` uses `for` and `while` loops and mutable locals on purpose. Each reading compares millions of samples, so this one module is exempt from the "no loops" rule. Keep the exemption to that file.
 - Commit messages carry no `Co-Authored-By` or other attribution lines.
-- **One piece of state lives outside the Model, on purpose:** the set of open microphone streams in `src/microphone.ts`, kept only so that a crash can close them. Nothing may read it to decide anything, and it is not a precedent: state belongs in the Model.
+- **Two pieces of state live outside the Model, on purpose,** each a live browser object that a Schema cannot hold. The set of open microphone streams in `src/microphone.ts` is kept only so that a crash can close them, and nothing may read it to decide anything. The browser's install event is kept by the `InstallPrompts` service in `src/install.ts`, which the runtime owns (`resources` in `src/entry.ts`): a Subscription writes it and two Commands read it, and `update` and the view cannot reach it. Neither is a precedent: state belongs in the Model. A live object that has to be shared goes in a service, as the second does, not in a module variable.
 - **The code is commented for teaching.** `FOLDKIT.md` says not to add comments that explain code. This project is an example for learning Foldkit, so it does the opposite on purpose (Kevin, 2026-11-24): each file opens with what it is and where it sits, and each declaration says what it does, with the most words spent on what is particular to Foldkit. When you change code, change the comments beside it in the same commit: a comment that no longer matches the code teaches the wrong thing. Check any statement about Foldkit against `FOLDKIT.md` or the source in `repos/foldkit/` before writing it. `// NOTE:` keeps its meaning: behaviour that would mislead a careful reader.
 
 ### Deliberately later
