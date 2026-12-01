@@ -38,6 +38,11 @@ const HOW_TO_TIPS: ReadonlyArray<string> = [
   'Choose Chromatic for any other instrument or tuning: it just names whatever it hears.',
   'The menu beside the tuning sets A4 if your band tunes to 442 Hz; the tuning and the reference pitch are remembered on this device.',
   'Play one string at a time and let it ring: the needle settles rather than jitters.',
+  // The control this names is on the home page, on phones that can use it
+  // (`installControlView` in src/view.ts). The sentence has to be true on
+  // an iPhone and on Android alike, and where the control is absent, so it
+  // names the control and the browser's own menu and neither platform.
+  'On a phone or tablet you can add the tuner to your home screen, where it opens like an app: use Add to Home Screen under the tuner if it is there, or look for it in your browser’s menu.',
 ]
 
 // VIEW

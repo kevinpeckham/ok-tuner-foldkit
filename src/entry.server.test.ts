@@ -225,6 +225,23 @@ describe('the tuner page, as the build writes it', () => {
 
   // The first Model is the same for every visitor, so the page in the file
   // shows the default tuning. A saved one replaces it in the browser.
+  // The control that puts the site on a phone's home screen is for some
+  // devices only, and the build has no device to ask: `init` says there is
+  // nothing to offer, and a Command finds out in the browser. So the file
+  // has the row the control will join, with the link to the how-to page in
+  // it, and no control. A browser never shows one and then takes it away.
+  test('has the row of links, and no Add to Home Screen control', async () => {
+    const html = await documentAt('/')
+    const row =
+      /<div[^>]*data-tuner-links[^>]*>(?:(?!<\/div>)[^])*<\/div>/.exec(html)
+
+    expect(row?.[0]).toContain('href="/how-to"')
+    expect(row?.[0]).toContain('Instructions')
+    expect(row?.[0]).not.toContain('<button')
+    expect(html).not.toContain('Add to Home Screen')
+    expect(html).not.toContain('install-note')
+  })
+
   test('shows the default tuning', async () => {
     expect(await documentAt('/')).toContain('Guitar - Standard')
   })

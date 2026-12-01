@@ -7,6 +7,9 @@ import { startAnalytics, startSpeedInsights } from './analytics'
 // The crash screen. Its file exports a function called `view`, like a page,
 // so it is imported as a namespace: `Crash.view`.
 import * as Crash from './crash'
+// The recipe for the one service the app's Commands share: the place the
+// browser's install event is kept. See `resources` below.
+import { installPromptsLayer } from './install'
 import {
   Message,
   Model,
@@ -78,8 +81,6 @@ startSpeedInsights(window.location.hostname)
 // `Runtime.makeElement`, is for an app that lives inside a page it does not
 // own.
 //
-// Some options are left out because this app has no use for them, among
-// them `resources` (services that live as long as the app does).
 const application = Runtime.makeApplication({
   // The Schema of the Model. The runtime uses it in development, to save the
   // Model before a reload and to restore it afterwards.
@@ -94,9 +95,24 @@ const application = Runtime.makeApplication({
   view,
   // The microphone. The runtime opens and closes it as the Model requires.
   managedResources,
-  // The readings. The runtime starts and stops the stream as the Model
-  // requires, and sends each Message it emits to `update`.
+  // The readings, and the browser's two install events. The runtime starts
+  // and stops each stream as the Model requires, and sends each Message it
+  // emits to `update`.
   subscriptions,
+  // A resource is a service that lives as long as the app does: the
+  // runtime builds it once, from this Layer, and provides the same
+  // instance to every Command and Subscription that asks for it. This app
+  // has one, `InstallPrompts` (src/install.ts): the Subscription that
+  // hears the browser's install event puts the event there, and the
+  // Command that shows the prompt takes it out. It is how two pieces of
+  // code that never call each other share one live object, without that
+  // object being in the Model, where it cannot go, or in a module
+  // variable, where nothing would own it.
+  //
+  // The compiler holds this to the app's own types. `update` says its
+  // Commands may need `InstallPrompts` (`AppServices` in src/main.ts), so
+  // leaving this option out is a compile error on this call.
+  resources: installPromptsLayer,
   // Routing: the app has more than one page (src/route.ts). The address bar
   // is outside the app, so the runtime watches it, and these two functions
   // say which Message to make of what it sees.
