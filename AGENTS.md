@@ -64,9 +64,36 @@ Built in 0.15.0 with no phone to hand. `FINDINGS.md`, "What is still untried on 
 - **The icons are drawn by `bun run icons`** from `public/favicon.svg`. Run it again if that file changes, and look at each icon before committing it, the maskable one cut to a circle (`FINDINGS.md`, "Two kinds of icon for a home screen").
 - **The manifest and the icons have fixed names, so they are never under `/assets/`,** which a browser keeps for a year (a test).
 - **No `apple-mobile-web-app-capable` tag.** It is deprecated, and the manifest's `display` does its job.
-- **No service worker.** Offline use is the agreed next change (`docs/backlog.md`), and has decisions of its own. Do not add one as a side effect.
+- **The service worker came later, in 0.16.0,** and installing does not depend on it. Its rules are in "Offline" below.
 - **No analytics event for the control or for an installation,** and nothing else that leaves the browser, without asking Kevin: the Privacy page says what leaves.
 - **After changing any of it,** run the browser check (`FINDINGS.md`, "Chrome's own verdict on the manifest, and a real install event with no window"): it asks Chrome itself whether the site is installable, which no test in the suite can.
+
+### Offline
+
+Since 0.16.0 a service worker keeps the site's own pages and files on the device, so the tuner opens with no connection after one visit with one. Built with no phone to hand: `FINDINGS.md`, "What is still untried on a real phone", lists what a person should check. The design, with its sources, is `docs/superpowers/specs/2026-11-26-offline-design.md`. The code is `src/offline.ts` (the page's side), `src/worker/` (the worker) and `scripts/offline.ts` (the build step that writes `/sw.js`).
+
+- **A worker outlives a deploy.** A broken page is fixed by the next deploy. A broken worker is kept by every browser that fetched it and can go on answering after the site is fixed. So nothing under `src/worker/`, and nothing in `scripts/offline.ts`, changes without the browser check, all of it, before merging (`FINDINGS.md`, "A service worker is tried in headless Chrome, with the network switched off").
+- **The way out is to retire the worker, and it is one setting.** If the worker is ever found to be serving something wrong and the fix is not obvious, do this first and investigate afterwards:
+  1. In `src/offline.ts`, set `OFFLINE_MODE` to `'Retiring'`.
+  2. In `src/offline.test.ts`, change the test "the setting is on Keeping" to expect `'Retiring'`. It is there so that the setting cannot change by accident.
+  3. Remove the Privacy page's paragraph about the site's own files and the how-to page's tip about working without a connection, with their two tests in `src/scene.test.ts`. Both are untrue without the worker.
+  4. `bun run test`, then `SKIP_VARLOCK=1 bun run build`. The build must print `wrote /sw.js: the RETIRING worker`.
+  5. Merge and deploy, then check: `curl -s https://www.oktuner.com/sw.js | head -1` says "the retiring service worker".
+
+  What that does: the build writes `src/worker/retire.ts` to `/sw.js` in place of the real worker, and no page registers anything. A browser that holds the real worker finds different bytes at the same address on its next visit with a connection, installs the retiring worker, and is left with no worker and no kept files. That visit and every later one load from the network, as before 0.16.0. A browser that does not visit keeps the old worker until it does.
+
+- **Leave the retiring worker deployed** for as long as any browser may still hold the old one: months, not days. To bring offline use back, set `OFFLINE_MODE` to `'Keeping'` again.
+- **Deleting `sw.js` does not remove the worker from anyone's browser.** A browser that finds no file at the worker's address keeps the worker it has. For the same reason `/sw.js` is never renamed or moved (`WORKER_PATH` in `src/worker/kept.ts`), and `CACHE_PREFIX` there never changes: a cache under another prefix would never be found and deleted.
+- **A page load goes to the network first.** The kept page is for when the network gives no answer, or none in three seconds. Never answer a page from the device first: that is how a site gets stuck on an old version.
+- **The worker answers only what it keeps.** Everything else is left alone, which means the browser makes the request as if there were no worker: anything that is not a GET, anything on another origin (Sentry), everything under `/_vercel/` (the visit counts and the page speeds), `robots.txt`, `sitemap.xml`, `og-image.png`. The rules are one pure function, `decide` in `src/worker/decide.ts`. A new rule is a change there and a row in `src/worker/decide.test.ts`.
+- **The kept set is one build's files, whole.** It is fetched in one step when the worker installs (`keep` in `src/worker/work.ts`), into a cache named for the build, and nothing is written to it afterwards. Do not add a write at any other time: the type the worker's code is given has no way to store a single response, on purpose.
+- **Taking over at once is safe only while the app is one script.** A new worker replaces the old one without waiting (`skipWaiting`, `clients.claim`) and deletes the old build's cache. A page that is still open from the old build needs nothing from that cache, because its script and stylesheet are already loaded. A second script loaded later (a dynamic `import()`, code splitting) would break that. Before adding one, read "Updates" in the design and make the argument again.
+- **`src/worker/` imports nothing:** not Effect, not Foldkit, nothing from the app. It is bundled into a file every visitor's browser fetches. The app imports one constant from it.
+- **A new file in `public/` is kept on visitors' devices** unless its name is added to `NEVER_KEPT` in `src/worker/kept.ts`. The build fails if a page or the manifest names a file that is not kept.
+- **The worker registers on a built site only.** `src/entry.ts` passes `import.meta.env.PROD`, a constant Vite writes in, which is not the environment that "Environment and secrets" below keeps out of `src`. The dev server never has a worker. A build served on `localhost` does register one, in the browser that opened it, for that port.
+- **Nothing on the tuner's face says "offline".** No badge, no notice of a new version, no prompt to reload (Kevin, 2026-12-01).
+- **Nothing is saved up while offline.** An error report or a page view that cannot be sent is lost. Keeping either for later would change what leaves the browser and when: ask Kevin first.
+- **`bun run typecheck` runs the compiler twice,** once for the app and once for the two worker files, which need the types of a worker in place of the types of a page (`src/worker/tsconfig.json`).
 
 ### Screen readers and keyboard
 
@@ -104,9 +131,9 @@ Since 2026-11-25 the live site can be indexed. What that rests on:
 
 ### Privacy
 
-The footer says the site is ad-free and privacy-respecting, and `/privacy` (`src/page/privacy.ts`) says exactly what leaves the browser: error reports to Sentry, page-view counts to Vercel Web Analytics, and page-speed measurements to Vercel Speed Insights. Keep the footer and the page true.
+The footer says the site is ad-free and privacy-respecting, and `/privacy` (`src/page/privacy.ts`) says exactly what leaves the browser: error reports to Sentry, page-view counts to Vercel Web Analytics, and page-speed measurements to Vercel Speed Insights. It also says what is saved on the device: the chosen tuning and reference pitch, and, since 0.16.0, the site's own pages and files. Keep the footer and the page true.
 
-- A change that alters what leaves the browser changes the Privacy page in the same commit. Ask Kevin before adding anything new that does.
+- A change that alters what leaves the browser, or what is saved in it, changes the Privacy page in the same commit. Ask Kevin before adding anything new that leaves.
 - Visits are counted and page speed is measured on the production hostnames only, by one rule for both (`measuresFrom` in `src/analytics.ts`). Only that file and its test import `@vercel/analytics` or `@vercel/speed-insights`.
 - Both of Vercel's scripts are loaded from the site's own address, which is given by hand (`mode: 'production'` for the one, `scriptSrc` for the other). Left to choose, either package loads a debugging script from another site in a development build. Do not remove either option.
 - Speed Insights is told each page's route by the app (`measuredRouteOf` and `startSpeedInsights`). No sample rate, no `beforeSend`, no custom events and no Speed Insights Plus: each is Kevin's decision to change. After changing any of it, run the browser check that points the live hostname at a local server (`FINDINGS.md`, "The live hostname can be pointed at a local server").
@@ -124,7 +151,8 @@ The build writes each page as an HTML file (`src/entry.server.ts`), and the brow
 - Foldkit marks server rendering experimental. After a Foldkit upgrade, run `SKIP_VARLOCK=1 bun run build`, check that both pages are generated and that `dist/client/how-to/index.html` holds the how-to text, then `bun run preview` and click through before anything else. Open `/how-to/` with the trailing slash: Vite's preview answers `/how-to` with the tuner's file, and the browser quietly rebuilds a page that does not match.
 - Head tags go in `DOCUMENT_HEAD` in `src/entry.server.ts`. The 404 page shares it.
 - **A browser keeps anything under `/assets/` for a year without asking again** (`Cache-Control: public, max-age=31536000, immutable`, a rule in `vercel.json`). That is right only for a file whose name holds a hash of its contents, which is what Vite writes there. Never put a file with a fixed name under `/assets/` (a `public/assets/` folder would): a browser would go on using its first copy. A page must never get that header: it is the page that names the current script. After changing the rules, run the browser check that visits twice (`FINDINGS.md`, "A browser's cache is watched from Chrome's own network events").
-- The 404 page is the app's not-found page, drawn at `NOT_FOUND_PATH` and moved to `dist/client/404.html` by the `build` script in `package.json`. Keep that page the same for every address: it is one file served for all of them.
+- The 404 page is the app's not-found page, drawn at `NOT_FOUND_PATH` and moved to `dist/client/404.html` by the `build` script in `package.json`. Keep that page the same for every address: it is one file served for all of them. The service worker keeps a copy and serves it the same way.
+- The `build` script's last step, `bun scripts/offline.ts`, writes `dist/client/sw.js` from the files the build wrote ("Offline", above). It needs Bun, which is what runs the build here and on Vercel.
 - `renderPage` needs a build id that only a real build has. Tests call `renderApplication` with an id of their own (`src/entry.server.test.ts`).
 
 ### Findings

@@ -18,6 +18,7 @@ It is a port of the tuner in Stem Shovel, written to learn Foldkit. Live at <htt
 - `src/view.ts`: what every page shares, and the tuner's face. `src/page/` holds the other pages, `src/header.ts` the brand at the top and `src/footer.ts` the footer. `src/layout.ts` holds the classes of the frame they are all drawn in.
 - `src/crash.ts`: the screen shown when the app has crashed, in place of Foldkit's own. It says the tuner has stopped and offers a link that loads the page again. It also builds the hook that reports the crash and then closes the microphone, which a crashed runtime leaves open.
 - `src/analytics.ts`: counting page views and measuring page speed on the live site. Everything that touches `@vercel/analytics` and `@vercel/speed-insights`.
+- `src/offline.ts` and `src/worker/`: working without a connection. A service worker keeps the site's own pages and files on the device. `src/worker/` is that worker, a small second program with no Foldkit or Effect in it: what is kept (`kept.ts`), what to do with a request (`decide.ts`), the work itself (`work.ts`), and the two files that wire it to the browser (`sw.ts`, and `retire.ts`, which removes it again). `scripts/offline.ts` is the build step that writes it to `/sw.js`.
 - `src/site.ts`: the version and the addresses the footer and the Built With page link to.
 
 The design and the implementation plan are in `docs/superpowers/`. Gotchas, and the reasons behind the less obvious choices, are in [`FINDINGS.md`](./FINDINGS.md). Planned work is in [`docs/backlog.md`](./docs/backlog.md).
@@ -33,7 +34,8 @@ The source is commented for someone learning Foldkit: each file opens with what 
 5. `src/story.test.ts` and `src/scene.test.ts`: how `update` and the view are tested. Then `src/app.runtime.test.ts`: the whole app started in a test, for what only a running runtime does (a link followed, the microphone opened and read).
 6. `src/microphone.ts`, `src/pitch.ts`, `src/intonation.ts`, `src/tuning.ts`, `src/preferences.ts`, `src/install.ts`, `src/sentry.ts`: the parts Foldkit calls into. `src/intonation.ts` is short, and shows a piece of state that had to go in the Model: what a screen reader was last told. `src/install.ts` shows the opposite, a live browser object that cannot go in the Model, kept in a service the runtime owns. Read it with ADD TO HOME SCREEN in `src/main.ts`: a browser event caught by a Subscription, a Command that waits for a person's answer, and a tagged union for what the page may offer.
 7. `src/crash.ts`: what Foldkit does when the app crashes, and what still works on a page whose runtime has stopped. `src/crash.runtime.test.ts` shows it with a runtime that really crashes.
-8. `vite.config.ts`, `.env.schema`: the build.
+8. `src/offline.ts`, then `src/worker/` in the order its first file gives: a service worker, which is not a Foldkit app, written the way this one is: a pure function that decides, and plain functions that are handed the browser's objects so that they can be tested without a browser.
+9. `vite.config.ts`, `scripts/offline.ts`, `.env.schema`: the build.
 
 [`FOLDKIT.md`](./FOLDKIT.md) is Foldkit's own guide to the architecture and its conventions.
 
@@ -46,7 +48,7 @@ bun run test
 bun run typecheck
 bun run lint
 bun run format
-bun run build      # writes dist/client (the site) and dist/server
+bun run build      # writes dist/client (the site, with its service worker) and dist/server
 bun run preview    # serves dist/client; open /how-to/ with the trailing slash
 bun run og:image   # retakes public/og-image.png (needs 1Password access)
 bun run icons      # redraws the home-screen icons from public/favicon.svg (needs Chrome)
@@ -69,7 +71,7 @@ Tests, lint and typecheck need neither.
 
 ## Privacy
 
-Three things leave the browser, and the site's Privacy page (`src/page/privacy.ts`, at `/privacy`) tells visitors about each: error reports, page-view counts, and page-speed measurements. The microphone's sound never does.
+Three things leave the browser, and the site's Privacy page (`src/page/privacy.ts`, at `/privacy`) tells visitors about each: error reports, page-view counts, and page-speed measurements. The microphone's sound never does. The page also says what is saved on the device: the chosen tuning and reference pitch, and the site's own pages and files, kept so that it opens without a connection.
 
 ## Visitor counts
 
@@ -106,8 +108,20 @@ The site can be installed on a phone: a tile on the home screen that opens the t
 
 On the home page, a control called "Add to Home Screen" appears beside "Instructions" on a phone or tablet, when it can do something. In Chrome, Edge and Samsung Internet on Android it shows the browser's own install prompt. On an iPhone or iPad, where no page can start that, it opens a note with the steps. Everywhere else there is no control. `src/install.ts` has the rule.
 
-It needs the network every time it opens: there is no service worker yet. Offline use is the next planned change (`docs/backlog.md`). None of this has been tried on a real phone: `FINDINGS.md`, "What is still untried on a real phone", is the list.
+None of this has been tried on a real phone: `FINDINGS.md`, "What is still untried on a real phone", is the list.
+
+## Offline
+
+Since 0.16.0 the site opens with no connection, once it has been opened with one. A service worker (`src/worker/`, served as `/sw.js`) keeps the four pages, the not-found page, the script, the stylesheet, the icons and the manifest on the device, as one set from one build. The tuner itself never needed the network: the microphone and the pitch detection are in the browser.
+
+- **With a connection nothing changes.** A page load goes to the network first, and the kept page is used only when the network gives no answer, or none within three seconds.
+- **A new deploy** ships a new worker, which fetches the new set in the background on the next visit and replaces the old one.
+- **What is never kept or answered by the worker:** error reports to Sentry, Vercel's two scripts and what they send, `robots.txt`, the sitemap and the link-preview picture. Offline, a report or a page view is lost, not saved up.
+- **The list of kept files is made by the build** (`scripts/offline.ts`), which fails if a page names a file that is not on it.
+- **The worker can be retired** with one setting, `OFFLINE_MODE` in `src/offline.ts`: the build then serves a worker that deletes the kept files and unregisters. `AGENTS.md`, "Offline", has the steps and the rules for changing any of this.
+
+It does not register on the dev server.
 
 ## Deployment
 
-The site is prerendered: a build writes each page as an HTML file, and Vercel serves the files in `dist/client` with the settings in `vercel.json`. There is no server at run time. Pull requests get a preview, `main` is production. An address with no file is a 404, answered with `404.html`: the app's own not-found page, drawn by the build like the others. The script and the stylesheet have a hash of their contents in their names, and a browser keeps them for a year without asking again; a page is checked with the server on every visit. The Vercel project holds only `OP_TOKEN` and `OP_ENV_ID`. Each build uploads the browser bundle's source maps to Sentry and removes them from the output; a build without the token fails. Responses from any host other than `www.oktuner.com` carry `X-Robots-Tag: noindex`.
+The site is prerendered: a build writes each page as an HTML file, and Vercel serves the files in `dist/client` with the settings in `vercel.json`. There is no server at run time. Pull requests get a preview, `main` is production. An address with no file is a 404, answered with `404.html`: the app's own not-found page, drawn by the build like the others. The script and the stylesheet have a hash of their contents in their names, and a browser keeps them for a year without asking again; a page, and the service worker's file, is checked with the server on every visit. The Vercel project holds only `OP_TOKEN` and `OP_ENV_ID`. Each build uploads the browser bundle's source maps to Sentry and removes them from the output; a build without the token fails. Responses from any host other than `www.oktuner.com` carry `X-Robots-Tag: noindex`.

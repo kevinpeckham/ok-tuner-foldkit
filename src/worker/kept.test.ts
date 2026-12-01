@@ -113,9 +113,8 @@ describe('keptOf', () => {
     expect(addressesOf(kept).filter(a => NEVER_KEPT.includes(a))).toEqual([])
   })
 
-  // A worker that kept itself would be answered from its own cache when
-  // the browser asked whether there is a newer one. (The browser does not
-  // in fact ask the worker, but nothing should depend on that.)
+  // The worker's own file is the one thing that must always come from the
+  // server: fetching it again is how a browser finds a newer worker.
   test('never keeps the worker itself, a source map, or anything of Vercel’s', () => {
     const more = keptOf([
       ...builtFiles,

@@ -8,9 +8,40 @@ Sections: [Why it is built this way](#why-it-is-built-this-way) · [Foldkit and 
 
 ## Why it is built this way
 
-### What is still untried on a real phone (2026-12-01, home screen)
+### The tuner works offline: a service worker keeps one build's files, whole (2026-12-01, offline)
 
-Version 0.15.0 made the site installable and added the "Add to Home Screen" control, and nobody held a phone: everything was checked in headless Chrome, which is desktop Chrome made to look like a Pixel or an iPhone. It has no home screen, no install dialog and no Safari. A person should check these, in this order, on the live site.
+- **What was asked.** An installed tuner should open in a rehearsal room with no signal (Kevin, 2026-11-30). Version 0.16.0. The tuner never needed the network once loaded. Loading it did.
+- **What is kept.** The four pages, the not-found page, the script, the stylesheet, the icons and the manifest: 14 files, about 645 kB before compression, 528 kB of it the script. Not kept: the link-preview picture, `robots.txt`, the sitemap, and anything of Vercel's or Sentry's.
+- **One set from one build.** A page names its script by a hash of the script's contents, and Foldkit refuses to start a page with another build's script. So the set is fetched in one step when the worker installs, into a cache named for the build, and never added to afterwards. The worker reads only its own build's cache.
+- **Three guarantees, each resting on something outside our code.** `Cache.addAll()` stores everything or nothing (the specification, "Batch Cache Operations"). A worker whose install promise rejects is thrown away, and the one before it stays (MDN, web.dev). And the old build's cache is deleted only on `activate`, which a worker that did not install never reaches. Seen in Chrome: with one listed file answering 404, the new worker went "redundant", the old one stayed in charge with its cache whole, and offline the site was still the old build.
+- **`addAll` cannot see a deploy landing between two of its requests.** Then the pages would be the newer build's and name a script that is not kept: a page that opens offline and never starts. So after fetching, every kept page must name every kept file under `/assets/`, or the install fails. Not seen to happen. The window is under a second per visitor per deploy.
+- **A failed install deletes the cache it opened.** `caches.open` makes the cache before anything is fetched, so without that each failed install left an empty cache behind. The cache's name holds a hash of the worker's own code too, so no other worker can be reading it.
+- **A page load goes to the network first.** A visitor with a connection gets exactly what they got before there was a worker. The kept page is used when the request fails, or has not begun to be answered after three seconds: measured, a page load whose answers were held back ten seconds showed the kept page after 3.0 s.
+- **The wait is a race, not a cancelled request.** Cancelling means making the browser's navigation request again with an abort signal, which changes its mode, and an abort after the answer has begun would cut the page off. The late answer is thrown away.
+- **Whatever the network answers is used,** a 404 or a 500 included. Only no answer falls back. In the backlog.
+- **Everything else is left alone,** which is a real thing a worker can do: not call `respondWith`, and the browser makes the request itself. Anything that is not a GET, another origin, `/_vercel/`, an address that names a file. Offline those fail as they always did.
+- **A new worker takes over at once** (`skipWaiting`, `clients.claim`), which is the choice the sources warn about: a page loaded under the old worker is then served by the new one. It is safe here because the app is one script and one stylesheet, both loaded before the page can do anything. Seen in Chrome: a page left open from build A, after B had taken over and deleted A's cache, still followed its links and read a tone, online and offline, and became B, whole, when reloaded. If the app is ever split into several scripts this has to be argued again (`AGENTS.md`, "Offline").
+- **Nothing was slowed.** The worker registers after the page's `load` event. Time until the On / Off button could be pressed, five first visits each way on `localhost`: a median of 115 ms with the worker and 115 ms with service workers blocked, and never more than 4 ms apart in five runs.
+- **What a first visit pays for it.** After the page has loaded, the install made 14 requests and transferred 55 kB (measured on `localhost`, gzip): the other pages, the icons and the manifest. The script and the stylesheet cost nothing more: they were taken from the browser's HTTP cache, where the page's own load had just put them. A repeat visit, measured the same way: one request, made by the worker, for the page, answered 304 in 691 bytes. Everything else came from the kept copies.
+- **`import.meta.env.PROD` is not the environment.** `AGENTS.md` keeps `varlock/env` out of `src` because it changes what tests and `SKIP_VARLOCK` builds need. `PROD` is a constant Vite writes in while building, `true` in a build and `false` on the dev server. It is read once, in `src/entry.ts`, and passed to `startOffline` as an argument.
+- **Not a Command.** Registering the worker is plain code called from `src/entry.ts`, like the visit counts: nothing in the Model depends on it and nothing on the page shows it.
+- **Where.** `src/offline.ts`, `src/worker/`, `scripts/offline.ts`. The design, with its sources, is `docs/superpowers/specs/2026-11-26-offline-design.md`. The rules are in `AGENTS.md`, "Offline".
+
+### The way out was built first (2026-12-01, offline)
+
+- **Why it matters.** A page is replaced by the next deploy. A service worker is not: a browser keeps the one it has until it finds another at the same address. A worker that answers page loads wrongly can go on doing so after the site is fixed.
+- **Deleting the file does not help.** A browser that asks for `/sw.js` and gets a 404 keeps its worker (web.dev, "The service worker lifecycle").
+- **What does.** A second worker at the same address that has no `fetch` listener, deletes every cache of ours on `activate`, and unregisters itself: `src/worker/retire.ts`. Chrome's own documentation recommends having exactly that to hand ("Removing buggy service workers").
+- **One setting.** `OFFLINE_MODE` in `src/offline.ts`. Set to `'Retiring'`, the build writes the retiring worker to `/sw.js` and the page registers nothing. A test pins the setting to `'Keeping'`, so it cannot change by accident. The steps are in `AGENTS.md`, "Offline".
+- **Tried before the real worker was shipped,** in headless Chrome, with a build made exactly that way. A page controlled by the real worker, with its cache, visited the retiring build once: the page loaded, the tuner worked, and then there was no registration and no cache. The visit after that had no worker at all. A page left open from the old build throughout still followed a link and ran the tuner. A browser that never had the worker got none, and never asked for `/sw.js`.
+- **The page must stop registering too.** Otherwise every visit would install a worker whose only job is to remove itself. That is why the setting is read in two places.
+- **A retired worker's thread can still be listed.** After the visit, the page saw no registration, and Chrome's own account (the DevTools protocol's `ServiceWorker` domain) gave the registration as deleted and both workers as "redundant", the end state: a redundant worker is sent no more events. Playwright's `context.serviceWorkers()` still listed one a minute later. It counts threads, not registrations, so it is not the thing to check.
+- **What retiring leaves untrue:** the Privacy page's paragraph about kept files and the how-to page's tip. The steps say to remove them in the same change.
+- **Where.** `src/worker/retire.ts`; `retire` in `src/worker/work.ts`; `OFFLINE_MODE` in `src/offline.ts`; the Retiring branch of `scripts/offline.ts`.
+
+### What is still untried on a real phone (2026-12-01, home screen and offline)
+
+Version 0.15.0 made the site installable and added the "Add to Home Screen" control, and 0.16.0 made it work offline (the last list below), and nobody held a phone: everything was checked in headless Chrome, which is desktop Chrome made to look like a Pixel or an iPhone. It has no home screen, no install dialog and no Safari. A person should check these, in this order, on the live site.
 
 **On an Android phone, in Chrome:**
 
@@ -41,7 +72,18 @@ Version 0.15.0 made the site installable and added the "Add to Home Screen" cont
 
 **On a desktop, in Chrome:** no control on the page, and Chrome's own install icon still in the address bar. The page cancels Chrome's install event on every device, and the sources say that only stops the banner on a phone.
 
-- **Where.** `docs/superpowers/specs/2026-11-26-add-to-home-screen-design.md` has the sources. The browser check is `add-to-home-screen.ts` in the session's smoke folder ("Chrome's own verdict on the manifest", under Testing).
+**Offline, since 0.16.0.** The service worker was checked in headless Chrome with the network switched off, which has no aeroplane mode, no home screen and no Safari. A person should check these on the live site, on an Android phone and on an iPhone alike unless a step says otherwise:
+
+1. **The tile opens in aeroplane mode.** With a connection, open the tuner from its tile once and leave it open for ten seconds, so the worker has time to fetch its files. Close the app fully. Switch aeroplane mode on (Wi-Fi off too). Open the tile. Expected: the tuner, at once, looking as usual, with the version in the footer. Not the browser's "no connection" page, and not a blank window.
+2. **The microphone works there.** Still in aeroplane mode, press On / Off and play a string. Does the phone ask for the microphone as it does online, and does the tuner read the note?
+3. **The other pages open.** Still offline: "Instructions", "Privacy" and "Built with Foldkit" from the links, then close the app, open it again and go to one of them. The saved tuning should still be chosen.
+4. **In the browser, without installing.** The same first two steps in Chrome on Android and in Safari on an iPhone, from a bookmark or the typed address: after one visit with a connection, the page should load in aeroplane mode.
+5. **A new release reaches an installed app within a visit or two.** Note the version in the footer of the installed app. After the next release is live, open the tile with a connection: the page comes from the network first, so the footer should show the new version on that very visit. Close it, switch to aeroplane mode, open it again: the new version still. If the first online visit shows the old version, or the offline visit goes back to it, something is wrong, and `AGENTS.md`, "Offline", says how to retire the worker.
+6. **One bar of signal.** Somewhere with a poor connection, open the tile: the tuner should appear within about three seconds, not hang.
+7. **An iPhone that only has the tuner as a Safari tab, weeks later.** Safari deletes what a site has stored after seven days of use without a visit to that site, and does not do so for a site on the home screen (WebKit's own account, quoted in the design). Open the tuner in Safari once, do not open it for two weeks while using Safari for other things, then try it in aeroplane mode. Expected, from the sources and not seen: it will not open. The how-to page's tip says to open it once beforehand for that reason.
+8. **On an iPhone, does the tile need its own first visit?** An app on an iPhone's home screen keeps its storage apart from Safari's (web.dev, "Learn PWA: Detection", as step 8 of the iPhone list above says of the saved tuning). If that holds for a service worker's files too, a tile added in Safari and first opened in aeroplane mode will not open, although Safari itself has the site kept. Add the tile, switch to aeroplane mode before ever opening it, and open it.
+
+- **Where.** `docs/superpowers/specs/2026-11-26-add-to-home-screen-design.md` has the sources for the home screen, and `docs/superpowers/specs/2026-11-26-offline-design.md` for offline use. The browser checks are `add-to-home-screen.ts` and `offline.ts` in the session's smoke folder ("Chrome's own verdict on the manifest" and "A service worker is tried in headless Chrome", under Testing).
 
 ### The site can be installed, and one control offers it where it can (2026-12-01, home screen)
 
@@ -730,6 +772,41 @@ Version 0.8.0 made the tuner usable without sight, and nobody listened to it: no
 
 ## Testing
 
+### A service worker is tried in headless Chrome, with the network switched off (2026-12-01, tests)
+
+- **Why a browser.** Vitest has no service worker, no Cache API and no network. The suite tests the rules and the worker's functions with stand-ins (next entry). That the real things behave as the stand-ins do is seen only in a browser.
+- **`http://localhost` will do.** A service worker needs a secure context, and `localhost` counts (MDN). The build is served by the smoke folder's static server, answering like Vercel, so the Content Security Policy applies to the page and to the worker's own file.
+- **The network is switched off with** Playwright's `context.setOffline(true)`. A page load then answered at all has been answered by the worker, and `response.fromServiceWorker()` says so.
+- **A deploy is a link pointed somewhere else.** The server serves a folder that is a symbolic link, and the script points it at build A, then build B, then the retiring build. The address stays the same, as it does on the live site. B is a real second build with the version raised, so the footer shows which build a page is.
+- **Playwright's `page.route` cannot slow a page load that a worker passes on.** A route does not see a request made by a service worker, with or without `PW_EXPERIMENTAL_SERVICE_WORKER_NETWORK_EVENTS`. What works: the worker is a target of its own in the DevTools protocol. Through `browser.newBrowserCDPSession()`, `Target.getTargets` finds it, `Target.attachToTarget` with `flatten: false` gives a session, and `Target.sendMessageToTarget` sends it `Network.emulateNetworkConditions` with a latency. With 10,000 ms, a reload showed the kept page after 3,053 ms.
+- **`page.waitForFunction` takes a promise for a yes.** Given an `async` function it returned at once, because the promise the function returns is truthy. The first run of the script went offline before the worker had installed, and nearly every check failed for that one reason. A question that has to await something (`caches.keys()`, `getRegistrations()`) is asked in a loop of `page.evaluate` calls.
+- **Counting what the runtime kept.** Every element the file brought is marked from an init script, on `readystatechange` to "interactive": after the HTML is parsed, before a module script runs. Afterwards the marked elements still in the page are counted. Two traps. The runtime takes `data-foldkit-app` off the root when it takes the page over, so a selector that leans on it finds nothing afterwards. And a saved tuning other than the first makes the app redraw the string chips once it has read the preference, 24 elements of 96, which is the app working and looks like a rebuild: count before saving anything.
+- **`display-mode` cannot be emulated.** Playwright's `emulateMedia` has none, and Chrome 150 accepts `Emulation.setEmulatedMedia` with the feature `display-mode` and ignores it. The check replaces `matchMedia`'s answer to that one question from an init script, which is what the app asks, at a Pixel's size. It shows that the manifest's start address opens offline. It is not an installed app.
+- **Analytics and Sentry while offline** cannot be seen on `localhost`, where neither starts. The live hostname is pointed at this machine ("The live hostname can be pointed at a local server", below), with one more flag, `--unsafely-treat-insecure-origin-as-secure=http://www.oktuner.com:5298`, because a service worker and the microphone both refuse a plain-HTTP origin that is not `localhost`. There the app asked for Vercel's two scripts, both failed with `ERR_INTERNET_DISCONNECTED`, and those two lines were the only console errors: no crash screen, the tuner worked, and no request to Sentry was attempted, offline or once back online.
+- **One script cannot affect the next.** Every smoke script starts its own browser with `chromium.launch`, whose profile Playwright makes and deletes, and each part of `offline.ts` uses a new context. A worker registered in one is gone with it. `add-to-home-screen.ts` uses a profile on disk, a new folder each run.
+- **What it showed,** against builds served on `localhost` (Chrome 150): a first visit installs the worker and the cache holds exactly the 14 listed files; offline, every page opens and is taken over with every element kept, the tuner reads a tone, an unknown address is the not-found page with status 404 at the address asked for, and a tuning chosen offline is there on the next offline visit; an update from A to B shows B at once online, then B offline with B's own script; an install with one file missing leaves A whole; and the retiring build leaves nothing.
+- **`cache.ts` changed with it.** On a repeat visit the script, the stylesheet and the icon are now answered by the worker and marked "from service worker", not "from disk cache", and the page's own check with the server is made by the worker, so it shows on the worker's network and not the page's. The script listens there too. `add-to-home-screen.ts` had a check that the page registered no service worker, which now checks that it registered one.
+- **The script.** `offline.ts` in the session's smoke folder. `bun offline.ts builds <A> <B> <retiring> <vercel.json>` serves the builds itself and runs every part. `bun offline.ts <base url>` runs the parts that need no second build against a site that is already served, the live one included. It resolves every `sentry.io` name to nothing, so nothing can be sent there, and counts attempts.
+- **Where.** The design, "Checking it". The script is session scratch, like the others.
+
+### A worker's work is tested with stand-ins, and its two files are read as text (2026-12-01, tests)
+
+- **The problem.** `src/worker/sw.ts` cannot be imported by a test. It needs a worker's global scope, and it is type-checked against a different library from the tests.
+- **What was done.** The worker's files hold only wiring: three listeners in one, two in the other. Everything they do is a function in `src/worker/work.ts` that is handed the browser's objects as arguments: the caches, a `fetch`, a timer. A test hands it a cache made of a `Map`, a network that is a function, and a timer that is a promise the test settles by hand, so "the network was slower than the timer" is a matter of which the test settles first.
+- **The types are narrower than the browser's on purpose.** `KeptCache` has `addAll` and `match` and no `put`. The browser's `Cache` fits it, a stand-in needs only those two, and nothing in the file can write a single response into a cache: the rule that a network answer is never kept is held by the compiler.
+- **The stand-in for `addAll` is all or nothing,** as the specification says the real one is. That is an assumption of the test. The browser check is what holds the real one to it.
+- **The files themselves are read as text.** Vite imports any file as a string with `?raw`. A test lists the events each file listens for: `install`, `activate` and `fetch` for the worker, and for the retiring worker `install` and `activate` only, which is the property that matters most about it.
+- **happy-dom's `Request` has no `cache` property.** A test cannot ask a request how it was made, so the choice of cache mode for each file is a small function of its own, `requestsFor`, and that is tested.
+- **A `const` assertion passes the lint.** `as const` on a test's decision literal is not refused by `consistent-type-assertions`, which refuses every other `as`.
+- **Where.** `src/worker/work.ts`, `src/worker/work.test.ts`.
+
+### A test that compares two readings of an address found a third answer (2026-12-01, tests)
+
+- **What the test does.** The worker decides which kept page an address gets, and the app's router decides which page to draw there. If they differed, the kept page would not be the page the app then draws, and the runtime would rebuild it. A test runs a list of addresses through both and compares.
+- **What it found.** The first version of the worker's rule dropped one trailing slash. The router drops every empty part of a path (`pathToSegments` in Foldkit's route parser splits on the slash and filters out the empty strings), so to the router `/how-to//` and `//how-to` are the how-to page. The worker called them not found. The worker's rule is now the router's.
+- **What the host does with those** is a third thing: Vercel answers `/how-to//` with a 308 to `/how-to/`. So online the difference never showed. Offline it would have.
+- **Where.** `pageAddressOf` in `src/worker/decide.ts`; "agrees with the app's router" in `src/worker/decide.test.ts`.
+
 ### Chrome's own verdict on the manifest, and a real install event with no window (2026-12-01, tests)
 
 - **The question.** Is the site installable, by the browser's own judgment and not by a checklist?
@@ -1155,6 +1232,21 @@ Version 0.8.0 made the tuner usable without sight, and nobody listened to it: no
 
 ## The page and its assets
 
+### The service worker is bundled by Bun after the build, and checked with settings of its own (2026-12-01, build)
+
+- **Why it is built at all.** A service worker here is one classic script: no `import`, no `export`. The request rules had to be importable by a test, so they are modules, and something has to join them. `scripts/offline.ts` runs after Vite, when the hashed names exist, and bundles `src/worker/sw.ts` with `Bun.build`, the bundler in the program that already runs the build. No package was added.
+- **`format: 'iife'`, not the default.** Bun's default output for this entry was also a script with no `import` or `export`, but with every top-level `const` turned into a global `var`. In a worker the global scope already has `origin`, `caches`, `name` and more, some of them read-only. The wrapper function keeps the bundle's names to itself.
+- **`define` writes a value in at every use.** `__OFFLINE_KEPT__` used twice would put the list in the file twice. The worker reads each name once into a constant.
+- **The output is not minified,** 5 kB as it is, so `/sw.js` can be opened and read. Its first line says which build it is: `curl -s https://www.oktuner.com/sw.js | head -1`.
+- **The version covers the worker's own code.** The worker is bundled once with an empty version, hashed together with every kept file, and bundled again with the result. So a change to the worker alone gets a cache of its own.
+- **"A build that changed nothing ships the same worker" is true and never happens.** Every build has a new random build id, so a new script name, so a new list ("Three things rename the script on a deploy that did not change it", below).
+- **Two libraries that cannot be loaded together.** A worker's types (`ServiceWorkerGlobalScope`, `FetchEvent`) are in TypeScript's "WebWorker" library, and the app is checked with "DOM". Each declares `self`. So the two worker files are excluded from `tsconfig.json` and checked by `src/worker/tsconfig.json`, and `bun run typecheck` runs both. The modules they import are checked both ways.
+- **`exclude` is inherited.** The second file extends the first, and without an `exclude` of its own it inherited the first one's, which names the very two files it is there to check. It has `"exclude": []`.
+- **`declare const self: ServiceWorkerGlobalScope`** inside a file that has imports is local to that file, so it narrows `self` without a type assertion (which the lint refuses) and without clashing with the library's declaration.
+- **`URL.canParse` would have broken the worker on older iPhones.** It is newer than iOS 16. Called in a `fetch` listener, it would have thrown on every request there, and a listener that throws answers nothing: offline use would have failed silently on those phones. `new URL` in a `try` is used. Not seen on a phone: read from the compatibility tables, and caught in review of the first draft.
+- **Not yet seen:** Bun's bundler on Vercel's build machine. The pull request's preview build is the first proof.
+- **Where.** `scripts/offline.ts`, `src/worker/tsconfig.json`, the `typecheck` and `build` scripts in `package.json`.
+
 ### Two kinds of icon for a home screen, drawn by Chrome from the command line (2026-12-01, icons)
 
 - **`any` and `maskable`.** The manifest's 192 and 512 px icons are the favicon as it is: the fork on a navy disc, corners transparent. Android cuts a tile's icon to a shape of its own and, given only that, would shrink it onto a white ground. So there is a third, `purpose: maskable`: a full navy square with the fork at 78% of its size, so that everything is inside the safe zone, a circle with a radius of 40% of the width. Measured on the file: the farthest yellow pixel is 33% from the centre. At full size it is 43%, which is why the favicon itself does not qualify.
@@ -1226,6 +1318,18 @@ Version 0.8.0 made the tuner usable without sight, and nobody listened to it: no
 - **What happens.** `.oxlintrc.json`, `.oxlintrc.effect.json` and `tsconfig.json` have `//` comments. oxlint 1.85.0, `tsc` 7 and oxfmt all accept them, and the lint rules were probed afterwards and still fire. A tool that reads these files as strict JSON would not; an editor without the oxc extension may underline them.
 
 ## Vercel and domains
+
+### What Vercel answers at the addresses the worker depends on (2026-12-01, Vercel)
+
+Read from the live site with curl, before the worker was written, because a worker's install fails on any answer that is not a success.
+
+- **`/404.html` is answered 200.** That is where the worker fetches the not-found page from. An unknown address, and `/404` itself, are answered 404 with the same file. Had `/404.html` been a 404 too, `addAll` would have rejected and no worker would ever have installed on the live site.
+- **`/how-to` and `/how-to/` are both 200,** with no redirect between them. A worker cannot answer a page load with a response that was redirected, so a redirect there would have needed handling.
+- **`/index.html` is a 308 to `/`,** by our own rule, and a doubled slash is a 308 to the clean address, by Vercel's. The worker leaves an address that names a file alone, so the first is the browser's to follow.
+- **Every static file gets `Cache-Control: public, max-age=0, must-revalidate`** unless a rule says otherwise. So `/sw.js`, which no rule fits, is checked with the server on every fetch. The page registers it with `updateViaCache: 'none'` as well, which has the browser skip its HTTP cache for the worker whatever the header says.
+- **The manifest's type,** with our rule in place: `application/manifest+json; charset=utf-8`.
+- **Not seen before merging:** `/sw.js` itself on Vercel, its content type and its headers. `offline.ts https://www.oktuner.com` checks all three after the deploy.
+- **Where.** The design, "This project's own facts".
 
 ### The manifest's content type is set by a rule, and a preview cannot be installed (2026-12-01, Vercel)
 
