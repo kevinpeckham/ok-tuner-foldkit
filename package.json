@@ -5,11 +5,11 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "vite build && mv dist/client/404/index.html dist/client/404.html && rmdir dist/client/404",
+    "build": "vite build && mv dist/client/404/index.html dist/client/404.html && rmdir dist/client/404 && bun scripts/offline.ts",
     "preview": "vite preview --outDir dist/client",
     "og:image": "varlock run -- bun scripts/og-image.ts",
     "icons": "bun scripts/icons.ts",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p src/worker/tsconfig.json",
     "format": "oxfmt",
     "test": "vitest run",
     "lint": "oxlint src && effect-tsgo patch --no-typescript --oxlint && oxlint --config .oxlintrc.effect.json --deny-warnings src"
