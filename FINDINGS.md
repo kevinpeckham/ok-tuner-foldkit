@@ -75,6 +75,13 @@ Version 0.15.0 made the site installable and added the "Add to Home Screen" cont
 
 **Offline, since 0.16.0.** The service worker was checked in headless Chrome with the network switched off, which has no aeroplane mode, no home screen and no Safari. A person should check these on the live site, on an Android phone and on an iPhone alike unless a step says otherwise:
 
+**Tried on an iPhone (Kevin, 2026-12-01, version 0.16.0).** Three things, in his words as far as they go:
+
+- **A first visit with no connection does not load.** Expected: there is nothing on the device to show until one visit with a connection has fetched it.
+- **After one visit with a connection it works offline.** Loaded with a connection, closed, aeroplane mode on, opened again: the tuner came up. That is step 1 below, or step 4 if it was a Safari tab and not the tile: which was not said.
+- **The phone showed a prompt about not being connected to the internet,** over the tuner. Dismissed, and everything worked. Its wording was not noted. It is most likely iOS's own alert ("Turn Off Airplane Mode or Use Wi-Fi to Access Data"), which the system shows when an app asks for the network in aeroplane mode, and not something of Safari's or ours. Three things ask for the network on such a visit: the worker's page load, which goes to the network first; the page's request for Vercel's two scripts; and the browser's own check for a newer `/sw.js`, which no page can stop. So it may not be ours to remove (`docs/backlog.md`, "Installing and offline").
+- **Still not tried on the iPhone:** the microphone while offline (step 2), the other pages (step 3), a new release (step 5), a poor signal (step 6), and steps 7 and 8. Whether the prompt also comes with mobile data on and no signal, which is the rehearsal room and not aeroplane mode, is not known. Android: nothing yet.
+
 1. **The tile opens in aeroplane mode.** With a connection, open the tuner from its tile once and leave it open for ten seconds, so the worker has time to fetch its files. Close the app fully. Switch aeroplane mode on (Wi-Fi off too). Open the tile. Expected: the tuner, at once, looking as usual, with the version in the footer. Not the browser's "no connection" page, and not a blank window.
 2. **The microphone works there.** Still in aeroplane mode, press On / Off and play a string. Does the phone ask for the microphone as it does online, and does the tuner read the note?
 3. **The other pages open.** Still offline: "Instructions", "Privacy" and "Built with Foldkit" from the links, then close the app, open it again and go to one of them. The saved tuning should still be chosen.
