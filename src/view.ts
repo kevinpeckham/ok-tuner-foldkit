@@ -63,8 +63,12 @@
 //       screenView           the dark screen
 //         levelView          input level bar             (ui: Meter)
 //         powerLightView     the green light
-//         noteView           the big note and its octave
-//         (inline)           the "Hz, cents, in tune" line
+//         readoutView        the middle of the screen
+//           noteView         the big note and its octave
+//           (inline)         the "Hz, cents, in tune" line
+//           messagesView     words in place of a reading
+//             startHintView  "Waiting for the microphone", on a slow start
+//             failureView    the error line
 //         needleView         the needle bar
 //         scaleView          -50 / 0 / +50
 //       announcementView     what a screen reader is told, off screen
@@ -74,11 +78,7 @@
 //         tuningPickerView   the tuning list             (ui: Listbox)
 //         settingsMenuView   the three-dot menu          (ui: Popover)
 //           a4FieldView      the A4 number field         (ui: Input)
-//       powerRowView         the button, and the room kept beside it
-//         powerButtonView    On / Off                    (ui: Button)
-//         messagesView       the room for one line of words
-//           startHintView    "Waiting for the microphone", on a slow start
-//           failureView      the error line
+//       powerButtonView      On / Off                    (ui: Button)
 //       (inline)             the "OK Tuner 001" badge
 //
 // Conventions you will see throughout (FOLDKIT.md, "View" and "Code Style"):
@@ -643,7 +643,7 @@ const tunerView = (model: Model, h: HtmlBuilder<Message>): Html => {
       announcementView(display, h),
       stringsView(tuning, model.a4, display, h),
       controlsView(model, tuning, display, h),
-      powerRowView(display, h),
+      powerButtonView(display, h),
       // The model badge. `pointer-events-none` and `select-none` make it part
       // of the casing: it cannot be clicked or selected.
       h.div(
@@ -663,9 +663,15 @@ const tunerView = (model: Model, h: HtmlBuilder<Message>): Html => {
 // Three nested divs draw the bezel: a faint outer border, a black rim, and the
 // screen itself. `pointer-events-none`: nothing on the screen is interactive.
 // The screen is a one-column grid whose rows are, in order: the level bar with
-// the power light, the note, the detail line, the needle and the scale. The
-// rows whose content comes and goes have fixed heights, so nothing moves when
-// a note appears or disappears.
+// the power light, the readout (the note and the detail line, or a line of
+// words in their place), the needle and the scale. The screen has a fixed
+// height (`h-[165px]`) and so have the rows whose content comes and goes, so
+// nothing moves when a note appears or disappears, or when the tuner has
+// something to say.
+//
+// `data-tuner-screen` is for the tests, which check that the waiting line
+// and the failure line are drawn inside this element: a bare div has no
+// role or name to be found by.
 const screenView = (display: Display, h: HtmlBuilder<Message>): Html =>
   h.div(
     [h.Class('rounded-[8px] border-2 border-blue-200/10')],
@@ -675,6 +681,7 @@ const screenView = (display: Display, h: HtmlBuilder<Message>): Html =>
         [
           h.div(
             [
+              h.DataAttribute('tuner-screen', ''),
               h.Class(
                 'pointer-events-none relative grid h-[165px] place-items-center gap-1 rounded-md bg-oxford-900 bg-linear-to-br from-oxford-900 to-oxford-850 px-4 pt-2 pb-5',
               ),
@@ -688,33 +695,67 @@ const screenView = (display: Display, h: HtmlBuilder<Message>): Html =>
                 ],
                 [levelView(display, h), powerLightView(display, h)],
               ),
-              noteView(display, h),
-              // The detail line. `tabular-nums` gives every digit the same
-              // width, so the text does not shimmer as the numbers change.
-              h.div(
-                [
-                  h.Class(
-                    'h-[20px] font-mono text-[13px] tabular-nums opacity-85',
-                  ),
-                ],
-                [
-                  // `Option.match` is how an Option is read: one function for
-                  // "nothing" and one for "something", both returning the
-                  // same type. Here both return a string, which becomes the
-                  // div's text. `onSome: detailLine` passes the function
-                  // itself, since it already takes a `Heard`.
-                  Option.match(display.maybeHeard, {
-                    onNone: () => NON_BREAKING_SPACE,
-                    onSome: detailLine,
-                  }),
-                ],
-              ),
+              readoutView(display, h),
               needleView(display, h),
               scaleView(display, h),
             ],
           ),
         ],
       ),
+    ],
+  )
+
+// The middle of the screen: the note, the detail line under it, and, laid
+// over the two, the place for a line of words (`messagesView`).
+//
+// It is a grid of its own with the same gap as the screen's (`gap-1`), so
+// the note and the detail line sit exactly where they did when they were
+// rows of the screen itself: 56 pixels, a gap of 4, and 20. That makes this
+// block 80 pixels tall in every state, because both rows have fixed heights
+// and show a non-breaking space when there is nothing to show.
+//
+// `relative` is what the layer of words is placed against. The layer is
+// `absolute`, which takes it out of the flow: it covers this block and adds
+// nothing to its height. That is how a sentence can appear on the screen
+// without the screen, the pedal or the page under it moving at all.
+//
+// The two never show together. A note is heard only while the tuner is
+// listening, and the words belong to starting and to a failure
+// (`toDisplay`). So the layer is drawn over rows that are empty whenever it
+// has something in it.
+const readoutView = (display: Display, h: HtmlBuilder<Message>): Html =>
+  h.div(
+    [h.Class('relative grid w-full place-items-center gap-1')],
+    [
+      noteView(display, h),
+      // The detail line. `tabular-nums` gives every digit the same
+      // width, so the text does not shimmer as the numbers change.
+      // `whitespace-nowrap` keeps it on one line: its row is 20 pixels
+      // tall, and a second line was drawn over the needle. That happened
+      // on a 320 pixel phone, where the line is wider than the 208 pixels
+      // the screen gives it. So below 360 pixels the type is a pixel
+      // smaller (`text-[12px] min-[360px]:text-[13px]`), and the last few
+      // pixels of the longest line run into the screen's own padding,
+      // evenly on both sides, which there is room for.
+      h.div(
+        [
+          h.Class(
+            'h-[20px] font-mono text-[12px] whitespace-nowrap tabular-nums opacity-85 min-[360px]:text-[13px]',
+          ),
+        ],
+        [
+          // `Option.match` is how an Option is read: one function for
+          // "nothing" and one for "something", both returning the
+          // same type. Here both return a string, which becomes the
+          // div's text. `onSome: detailLine` passes the function
+          // itself, since it already takes a `Heard`.
+          Option.match(display.maybeHeard, {
+            onNone: () => NON_BREAKING_SPACE,
+            onSome: detailLine,
+          }),
+        ],
+      ),
+      messagesView(display, h),
     ],
   )
 
@@ -1002,6 +1043,9 @@ const stringsView = (
               // (`[aria-label="Strings"] li`; FINDINGS.md, "Scope a locator
               // to the part of the page it is about").
               h.AriaLabel('Strings'),
+              // `flex-wrap` is for a tuning with more strings than fit one
+              // row. None has that many: six chips fit a 320 pixel phone
+              // (see the chip's padding in `stringView`).
               h.Class('mt-3 flex flex-wrap items-center justify-center gap-2'),
             ],
             // Effect's `Array.map(array, f)`, array first. Like the native
@@ -1098,8 +1142,15 @@ const stringView = (
           // The native tooltip: the frequency this string should have at the
           // current A4. One more derived value.
           h.Title(`${frequencyOfMidi(midi, a4).toFixed(2)} Hz`),
+          // `px-2 min-[360px]:px-3`: 12 pixels of padding at each side of
+          // the letter, and 8 in a window narrower than 360 pixels. Six
+          // chips at 12 are 10 pixels wider than a 320 pixel phone's
+          // pedal, and the sixth went to a row of its own. At 8 they also
+          // fit where a scrollbar takes 15 pixels of that window.
+          // `min-[360px]:` is a Tailwind variant made on the spot: the
+          // class after it applies from that width up.
           h.Class(
-            `block rounded border bg-oxford-900 px-3 py-1 font-mono text-[14px] tabular-nums shadow-inner ${stringChipTone(isNearest, isInTune)}`,
+            `block rounded border bg-oxford-900 px-2 py-1 font-mono text-[14px] tabular-nums shadow-inner min-[360px]:px-3 ${stringChipTone(isNearest, isInTune)}`,
           ),
         ],
         [
@@ -1125,9 +1176,16 @@ const stringView = (
 // The row with the two controls. It is a two-column grid: the tuning picker
 // takes the width that is left (`1fr`) and the settings button its own width
 // (`auto`). `min-w-0` lets the picker's cell become narrower than its own
-// text, so a long tuning name is cut short with an ellipsis (`truncate`, in
-// `tuningPickerView`) and does not push the row wider.
+// text, so a long tuning name does not push the row wider: it is cut short
+// with an ellipsis, or wraps onto a second line in a window narrower than
+// 360 pixels (`min-[360px]:truncate`, in `tuningPickerView`).
+// `items-start min-[360px]:items-stretch`: from 360 pixels up each cell is
+// stretched to the height of the row, as a grid does unless told otherwise.
+// Below that the two buttons are lined up at the top and keep their own
+// heights, because there the picker's label can wrap onto a second line,
+// and a stretched frame left an empty box under the three dots.
 // The border divs are the same thin bezel as round the screen.
+// `data-tuner-controls` is for the tests.
 //
 // Both controls can be used whenever the app is running, whatever the tuner
 // is doing: `areControlsDisabled`, below, is the one rule for the row.
@@ -1142,8 +1200,9 @@ const controlsView = (
 ): Html =>
   h.div(
     [
+      h.DataAttribute('tuner-controls', ''),
       h.Class(
-        'mt-5 grid grid-cols-[1fr_auto] place-content-center gap-3 text-[15px]',
+        'mt-5 grid grid-cols-[1fr_auto] place-content-center items-start gap-3 text-[15px] min-[360px]:items-stretch',
       ),
     ],
     [
@@ -1326,9 +1385,28 @@ const tuningPickerView = (
       // The Listbox also puts a `data-active` attribute on the active option,
       // which the Tailwind variant `data-[active]:` matches. So the highlight
       // follows the arrow keys with no code here.
+      //
+      // How tall a row is decides whether the list fits. `py-1.5` makes a
+      // row 34.5 pixels tall, and eleven of them, with the list's own
+      // padding, need 396. `sm:py-1` takes 4 pixels off each row from 640
+      // pixels up (`sm:` is Tailwind's first breakpoint), so the list needs
+      // 352 there. That is what lets it open whole above the picker in a
+      // window of laptop height, where it has 361 (FINDINGS.md, "The open
+      // list's rows are shorter from 640 pixels up"). Below 640 pixels a
+      // row keeps its height: on a phone it is pressed with a finger.
+      //
+      // `min-[360px]:truncate` cuts a label that is too long for its row
+      // with an ellipsis, from 360 pixels up, where none is: it is a
+      // safeguard for a font with wider letters. Below that the label
+      // wraps onto a second line, because there the longest one,
+      // "Chromatic: Any Instrument", really is too long, and words on a
+      // narrow page should wrap, not be cut.
       itemToConfig: (item, { isSelected }) => ({
-        className: `flex w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-left hover:bg-blue-300/10 data-[active]:bg-blue-300/10 ${isSelected ? 'bg-white/10 font-semibold' : ''}`,
-        content: h.span([h.Class('min-w-0 grow truncate')], [item.label]),
+        className: `flex w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-left hover:bg-blue-300/10 sm:py-1 data-[active]:bg-blue-300/10 ${isSelected ? 'bg-white/10 font-semibold' : ''}`,
+        content: h.span(
+          [h.Class('min-w-0 grow min-[360px]:truncate')],
+          [item.label],
+        ),
       }),
       // What goes inside the button: the word "Tuning" and a colon, off
       // screen, then the label of the chosen tuning, and a caret from
@@ -1339,7 +1417,10 @@ const tuningPickerView = (
       // computer: they say what they see. The word sits in a span of its
       // own, with an id, so that the open list can be named by it alone
       // (`itemsAttributes` below). `sr-only` takes the span out of the
-      // flex row, so the row is laid out as before.
+      // flex row, so the row is laid out as before. The label wraps below
+      // 360 pixels and is cut with an ellipsis from there up, as in the
+      // list (`itemToConfig` above): on a 320 pixel phone the button is
+      // two lines tall while Chromatic is chosen.
       buttonContent: h.span(
         [h.Class('flex w-full items-center gap-2')],
         [
@@ -1347,7 +1428,10 @@ const tuningPickerView = (
             [h.Class('sr-only')],
             [h.span([h.Id(TUNING_NAME_ID)], [TUNING_NAME]), ': '],
           ),
-          h.span([h.Class('min-w-0 grow truncate')], [tuning.label]),
+          h.span(
+            [h.Class('min-w-0 grow min-[360px]:truncate')],
+            [tuning.label],
+          ),
           // The caret is the sign that the button opens something, so it
           // is the part that fades while the button cannot be opened.
           Icon.caretDown(
@@ -1723,71 +1807,6 @@ const a4FieldView = (model: Model, h: HtmlBuilder<Message>): Html =>
     h,
   )
 
-// The foot of the pedal: the On / Off button, and the room where the tuner
-// says in words what it is waiting for or what went wrong.
-//
-// The room is always there, whether or not there is anything to say. That
-// is the point of this function. A line that took its room only when it
-// appeared made the pedal taller, by 52 pixels on a desktop and up to 92 on
-// a phone, and pushed everything under the tuner down and back up again
-// (FINDINGS.md, "A line that comes and goes must have its room kept").
-//
-// Where the room is depends on the width, because a wide pedal has spare
-// room and a narrow one has none:
-//
-//   - From 640 pixels up (`sm:`, Tailwind's first breakpoint) the button
-//     and the line share one row (`sm:flex-row`), the line to the right of
-//     the button and centred on it (`sm:items-center`). The row is as tall
-//     as two lines of text, which is the button's own height, so keeping
-//     the room costs the pedal nothing.
-//   - Below that the line goes under the button (`flex-col`), in a block
-//     three lines tall. A phone's pedal is that much taller, always.
-//
-// `pb-3` is for the badge, which sits in the pedal's bottom right corner,
-// out of the flow (`absolute`, in `tunerView`). With the pedal's own
-// padding it keeps the last line of text above the badge's lettering, so a
-// line may run the full width.
-const powerRowView = (display: Display, h: HtmlBuilder<Message>): Html =>
-  h.div(
-    [
-      h.Class(
-        'mt-5 flex flex-col gap-2 pb-3 sm:flex-row sm:items-center sm:gap-4',
-      ),
-    ],
-    [powerButtonView(display, h), messagesView(display, h)],
-  )
-
-// The room itself: a block that holds the waiting line and the failure
-// line, and is as tall with neither as with either.
-//
-// `min-h-[60px]` is three lines of `text-sm`, whose line is 20 pixels tall,
-// and `sm:min-h-[40px]` is two. Those are what the longest of the app's own
-// sentences needs (`BUSY` in src/microphone.ts) at 375 pixels and at 640.
-// Measured in headless Chrome. Two things can still outgrow the room, and
-// then the pedal grows as it used to: a long message from the browser
-// itself (an `Unexpected` failure shows it as it came), and the longest
-// sentence on a pedal narrower than a 375 pixel phone's.
-//
-// `sm:flex sm:flex-col sm:justify-center` centres the line in the block
-// beside the button. On a phone the line starts at the top of the block,
-// just under the button.
-//
-// `data-tuner-messages` is for the tests: an empty block has no role, name
-// or text to be found by.
-//
-// The two lines are never on the page together: one belongs to `Starting`
-// and the other to `Failed` (`toDisplay`).
-const messagesView = (display: Display, h: HtmlBuilder<Message>): Html =>
-  h.div(
-    [
-      h.DataAttribute('tuner-messages', ''),
-      h.Class(
-        'min-h-[60px] text-sm sm:flex sm:min-h-[40px] sm:flex-col sm:justify-center',
-      ),
-    ],
-    [startHintView(display, h), failureView(display, h)],
-  )
-
 // The On / Off button, built with `Button` from `@foldkit/ui`: the third
 // stateless helper.
 //
@@ -1842,12 +1861,18 @@ const powerButtonLook = (display: Display): string => {
 }
 
 // The outer div is the thin bezel, as round the screen and the controls.
-// `max-w-fit` keeps it to the button's width where the row stacks, and
-// `shrink-0` keeps the row from squeezing it where the button and a line
-// sit side by side (`powerRowView`).
+// It is a block, which would be as wide as the pedal: `max-w-fit` keeps it
+// to the button's width. `mt-8` is the space above it. The button is the
+// foot of the pedal and has it to itself: from 0.7.2 to 0.14.0 it shared a
+// row with a block that kept room for a line of words, which are now on
+// the screen (`messagesView`). `data-tuner-power` is for the test that
+// says nothing else is drawn here.
 const powerButtonView = (display: Display, h: HtmlBuilder<Message>): Html =>
   h.div(
-    [h.Class('max-w-fit shrink-0 rounded-[7px] border border-blue-200/10')],
+    [
+      h.DataAttribute('tuner-power', ''),
+      h.Class('mt-8 max-w-fit rounded-[7px] border border-blue-200/10'),
+    ],
     [
       Button.view(
         {
@@ -1893,6 +1918,82 @@ const powerButtonView = (display: Display, h: HtmlBuilder<Message>): Html =>
     ],
   )
 
+// MESSAGES ON THE SCREEN
+//
+// The tuner has two things to say in words: that it is waiting for the
+// microphone, and that the microphone could not be opened. Both are drawn
+// on the dark screen, in the place of the note and the detail line.
+//
+// Why there. The two lines belong to two states, `Starting` and `Failed`,
+// and in exactly those states the screen has no reading on it: no note, no
+// detail line, no needle marker. The screen has a fixed height, so words
+// drawn on it cannot move the page, and no room has to be kept for them
+// anywhere else. From 0.7.2 to 0.14.0 they had a block of their own by the
+// On / Off button, which made a phone's pedal 68 pixels taller all the
+// time for lines that are rarely there, and which the open settings menu
+// could cover (FINDINGS.md, "The waiting line and the failure line are on
+// the tuner's screen").
+
+// The classes the two lines share.
+//   - `font-mono text-[12px] min-[360px]:text-[13px]` is the face and size
+//     of the detail line, the other line of text on the screen: 13 pixels,
+//     and 12 in a window narrower than 360. `leading-4` sets the height of
+//     a line to 16 pixels at either size.
+//   - `line-clamp-5` cuts the text after five lines and ends it with an
+//     ellipsis. Five lines of 16 pixels are the 80 the layer has. The
+//     app's own sentences never reach the cut: the longest (`BUSY` in
+//     src/microphone.ts) is five lines in a 320 pixel window, with or
+//     without a scrollbar taking room, which is what the smaller type
+//     there is for. What can reach the cut is a message from the browser
+//     itself, which an `Unexpected` failure shows as it came and which
+//     can be any length. The cut is for the eye only: the whole text is
+//     still in the page, and a screen reader is given all of it.
+//   - `wrap-anywhere` lets a word too long for the line break inside
+//     itself (an address, say), which it otherwise would not.
+//   - `pointer-events-auto` gives the words back to the pointer, which the
+//     screen takes away from everything on it (`pointer-events-none` in
+//     `screenView`), so a message can be selected and copied.
+const MESSAGE_CLASS =
+  'pointer-events-auto line-clamp-5 font-mono text-[12px] leading-4 wrap-anywhere min-[360px]:text-[13px]'
+
+// The layer the two lines are drawn in.
+//
+// `absolute inset-0` stretches it over the block it is in, the readout
+// (`readoutView`, which is `relative`), and takes it out of the flow: it
+// has the readout's 80 pixels and can never make them more. `flex flex-col
+// justify-center` centres what is in it from top to bottom, and
+// `text-center` centres each line of text. `overflow-hidden` is the
+// backstop: text that still outgrew the layer would be cut at its edge and
+// not drawn over the level bar or the needle. That can only happen in a
+// font with much wider letters than the ones it was measured with.
+//
+// The layer is in the page in every state, like the status region inside
+// it. When neither line shows it is empty to the eye, and the note and the
+// detail line show through it.
+//
+// Nothing round it hides it from a screen reader or speaks for it. The
+// screen has no `aria-hidden`, no role and no `aria-live` (the needle bar
+// and its numbers are hidden, and they are siblings of the readout, not
+// parents of this). The region that says the note, `announcementView`, is
+// outside the screen altogether. So the page still has three live
+// regions, each with its own job, and none inside another.
+//
+// `data-tuner-messages` is for the tests: an empty layer has no role, name
+// or text to be found by.
+//
+// The two lines are never on the page together: one belongs to `Starting`
+// and the other to `Failed` (`toDisplay`).
+const messagesView = (display: Display, h: HtmlBuilder<Message>): Html =>
+  h.div(
+    [
+      h.DataAttribute('tuner-messages', ''),
+      h.Class(
+        'absolute inset-0 flex flex-col justify-center overflow-hidden text-center',
+      ),
+    ],
+    [startHintView(display, h), failureView(display, h)],
+  )
+
 // The place where the tuner says what it is waiting for.
 //
 // A start usually takes a fraction of a second. When the browser has to ask
@@ -1914,15 +2015,20 @@ const powerButtonView = (display: Display, h: HtmlBuilder<Message>): Html =>
 // change inside a live region it already knows about, and may say nothing
 // when a region arrives with its text already in it. An `alert` is the
 // exception browsers make. `h.empty` is dropped from the list of children,
-// so the div really is empty. The room the line will need is kept by the
-// block round this div (`messagesView`), not by the div, and it is kept all
-// the time, so nothing moves when the line comes or goes.
+// so the div really is empty, and an empty div takes no room in the layer.
+//
+// `opacity-85` is the strength of the detail line, in the same colour: the
+// light text of the page (`text-slate-200`, set on the page's outer
+// element), which the screen's own text inherits.
 const startHintView = (display: Display, h: HtmlBuilder<Message>): Html =>
   h.div(
     [h.Role('status')],
     [
       display.isStartingSlow
-        ? h.p([h.Class('text-slate-950')], [WAITING_FOR_MICROPHONE])
+        ? h.p(
+            [h.Class(`${MESSAGE_CLASS} opacity-85`)],
+            [WAITING_FOR_MICROPHONE],
+          )
         : h.empty,
     ],
   )
@@ -1931,16 +2037,20 @@ const startHintView = (display: Display, h: HtmlBuilder<Message>): Html =>
 //
 // `role="alert"` makes the paragraph an assertive live region: a screen
 // reader announces its text as soon as it appears, interrupting what it was
-// saying. That suits a failure the person must act on, where the note above
-// is only `polite`. It works because the element is absent (`h.empty`) until
-// there is a failure and is then inserted with its text. Its room is kept
-// by `messagesView`, like the waiting line's.
+// saying. That suits a failure the person must act on, where the note is
+// only `polite`. It works because the element is absent (`h.empty`) until
+// there is a failure and is then inserted with its text.
 //
-// `text-failure` is this project's own colour (src/styles.css): a red dark
-// enough to be read on the darkest part of the pedal, which Tailwind's
-// `red-950` was not.
+// `text-failure` is this project's own colour (src/styles.css): a light
+// red, for the screen's dark ground. The colour is not the only thing that
+// says something is wrong. The sentence says it in words, it stands where
+// a note would be, and the power light beside it is dark.
 const failureView = (display: Display, h: HtmlBuilder<Message>): Html =>
   Option.match(display.maybeFailure, {
     onNone: () => h.empty,
-    onSome: reason => h.p([h.Role('alert'), h.Class('text-failure')], [reason]),
+    onSome: reason =>
+      h.p(
+        [h.Role('alert'), h.Class(`${MESSAGE_CLASS} text-failure`)],
+        [reason],
+      ),
   })

@@ -25,8 +25,15 @@
 // min-h-screen flex-col`), so that a `<main>` with `flex-1` can push a footer
 // to the bottom of a short page.
 //
-// `min-w-[360px]` says the layout is not squeezed below 360 pixels: in a
-// narrower window the page keeps that width and scrolls sideways.
+// There is no minimum width, on purpose. From 2026-11-30 to 0.14.0 the
+// page carried `min-w-[360px]`, and a window narrower than that scrolled
+// sideways. WCAG 2.1's success criterion 1.4.10 (Reflow) asks that a page
+// work at a width of 320 CSS pixels without scrolling in two directions.
+// That width is not only an old phone: it is what a desktop browser 1280
+// pixels wide gives someone with low vision who has zoomed the page to
+// 400%. Every screen was checked at 320 pixels, and src/layout.test.ts
+// pins that no minimum comes back (FINDINGS.md, "The page has no minimum
+// width").
 //
 // The classes are written one to a line in a template string, which reads
 // more easily than one long line. Foldkit splits a class string on any white
@@ -45,7 +52,6 @@ export const PAGE_CLASS = `
   flex
   flex-col
   min-h-screen
-  min-w-[360px]
   page-x-padding
   text-[18px]
   sm:text-[17px]

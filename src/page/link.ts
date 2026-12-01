@@ -32,30 +32,6 @@ export const LINK_CLASS = `
   focus-visible:outline-offset-4
   focus-visible:outline-current`
 
-// The look of a link drawn as a button: an outlined box that fills with
-// colour under the pointer. Nothing uses it yet. It is here for the next
-// link that should stand out from running text, and `buttonLink` below
-// builds one. (Tailwind writes these rules into the stylesheet whether or
-// not the class is used, because it finds class names by reading the source
-// as text.)
-export const BUTTON_CLASS = `
-  flex
-  max-w-fit
-  text-blue-300
-  opacity-90
-  outline
-  px-3
-  py-1
-  rounded-md
-  transition-colors
-  hover:bg-blue-300
-  hover:opacity-100
-  hover:text-oxford
-  hover:outline-blue-300
-  focus-visible:outline-2
-  focus-visible:outline-offset-4
-  focus-visible:outline-current`
-
 // The heading that names a page takes these two attributes, on every page.
 // The id is the one the FocusPageHeading Command looks for (src/main.ts):
 // when the page changes, focus moves to this heading and a screen reader
@@ -83,13 +59,3 @@ export const textLink = (
   label: string,
   h: HtmlBuilder<Message>,
 ): Html => h.a([h.Href(href), h.Class(LINK_CLASS)], [label])
-
-// The same element as `textLink`, with the button's look. It is still a
-// link: it goes to an address, and the runtime handles the click as it does
-// any other link.
-/** A link to `href`, drawn as a button. Not used yet. */
-export const buttonLink = (
-  href: string,
-  label: string,
-  h: HtmlBuilder<Message>,
-): Html => h.a([h.Href(href), h.Class(BUTTON_CLASS)], [label])
