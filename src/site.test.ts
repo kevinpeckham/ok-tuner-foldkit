@@ -20,6 +20,7 @@ import { SENTRY_DSN } from './sentry'
 import { MANIFEST_PATH, SITE_NAME, SITE_ORIGIN, THEME_COLOR } from './site'
 import styles from './styles.css?raw'
 import { pageDescription } from './view'
+import { WORKER_PATH } from './worker/kept'
 
 describe('sitemap.xml', () => {
   // The guard against a page being added to the app and not to the
@@ -106,6 +107,14 @@ describe('vercel.json headers', () => {
     expect(directive('object-src')).toBe("object-src 'none'")
     expect(directive('frame-ancestors')).toBe("frame-ancestors 'none'")
     expect(policy).not.toContain('unsafe-eval')
+    // The service worker (src/worker/) is a script too, and what may be
+    // loaded as one is said by `worker-src`. The policy has no such
+    // directive, and none called `child-src`, so the browser falls back
+    // to `script-src`: the site only (MDN, `worker-src`). Adding either
+    // directive would take the worker out from under `script-src`, so
+    // their absence is pinned.
+    expect(directive('worker-src')).toBe('')
+    expect(directive('child-src')).toBe('')
   })
 
   test('the other security headers are set everywhere', () => {
@@ -145,6 +154,42 @@ describe('vercel.json headers', () => {
     expect(
       pageAddresses.filter(path => cached.some(pattern => pattern.test(path))),
     ).toEqual([])
+  })
+
+  // The service worker's file, `/sw.js`, has a fixed name and changes
+  // with every deploy, and a browser finds a new version of the site's
+  // worker only by fetching that file again. So it must never fall under
+  // the year-long rule. It is a file at the top level, which no caching
+  // rule fits, and so gets Vercel's default, `public, max-age=0,
+  // must-revalidate`: checked with the server every time. (The page also
+  // registers it with `updateViaCache: 'none'`, which has the browser
+  // skip its HTTP cache for this file whatever the header says:
+  // src/offline.ts.)
+  //
+  // The top level matters a second time: a worker may control only the
+  // pages in its own folder and below.
+  test('the service worker’s file is at the top level, and no rule caches it', () => {
+    const fitsWorker = (rule: (typeof rules)[number]) =>
+      new RegExp(`^${rule.source}$`).test(WORKER_PATH)
+
+    expect(WORKER_PATH.lastIndexOf('/')).toBe(0)
+    expect(
+      rules
+        .filter(fitsWorker)
+        .filter(rule => headersOf(rule)['Cache-Control'] !== undefined),
+    ).toEqual([])
+  })
+
+  // A worker is not under the policy of the page that registered it. Its
+  // own policy is whatever header came with its own file (MDN,
+  // `Content-Security-Policy`, "CSP in workers"). The rule that carries
+  // the policy fits every address, the worker's included, so the
+  // worker's requests are held to `connect-src` like the page's.
+  test('the content security policy is sent with the service worker’s file too', () => {
+    expect(
+      everywhere !== undefined &&
+        new RegExp(`^${everywhere.source}$`).test(WORKER_PATH),
+    ).toBe(true)
   })
 })
 

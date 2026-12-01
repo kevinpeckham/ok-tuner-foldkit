@@ -20,6 +20,9 @@ import {
 } from './main'
 // What a crash has to close, since a crashed runtime releases nothing.
 import { closeOpenMicrophones } from './microphone'
+// Registers the service worker that lets the site open with no
+// connection. Called last, at the foot of this file.
+import { startOffline } from './offline'
 import { reportCrash } from './sentry'
 import { view } from './view'
 // The stylesheet. Vite sees this import in a build, compiles the file with
@@ -201,3 +204,24 @@ const application = Runtime.makeApplication({
 // runtime starts from that without running `init` (FINDINGS.md, "In
 // development the page can boot already 'listening'").
 Runtime.hydrate(application)
+
+// Last, and after the app has started so that it can never hold the tuner
+// up: ask the browser to register the service worker, which keeps the
+// site's pages and files on the device so that it opens with no
+// connection (src/offline.ts, then src/worker/). Like the two calls at
+// the top of this file it is plain code run once, and it cannot throw.
+//
+// It does nothing on the dev server, where a worker would serve files
+// from an earlier build and break hot reload. `import.meta.env.PROD` is
+// how it knows: Vite replaces those words with `true` while it builds the
+// site and with `false` on the dev server, so in the built script this
+// line reads `startOffline(true)`.
+//
+// NOTE: despite its name this is not the environment that AGENTS.md
+// keeps out of `src` ("Environment and secrets"). That rule is about
+// `varlock/env`: values that come from `.env.schema` and 1Password, which
+// tests and `SKIP_VARLOCK` builds would then need. This is a constant of
+// the build tool, the same for everyone who builds, and it needs nothing.
+// It is read here, in the one file that starts things, and passed in, so
+// that src/offline.ts can be tested with either value.
+startOffline(import.meta.env.PROD)

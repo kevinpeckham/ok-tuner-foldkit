@@ -6,11 +6,13 @@
 // that lays it out.
 //
 // NOTE: this page makes promises, so it has to stay true. It describes
-// four things the code does: the microphone (src/microphone.ts), error
+// five things the code does: the microphone (src/microphone.ts), what is
+// saved on the device (the preferences, src/preferences.ts, and the
+// site's own files, which the service worker keeps: src/worker/), error
 // reports (src/sentry.ts), and visitor counts and page-speed measurements
 // (both src/analytics.ts). A change to any of them that alters what leaves
-// the browser must change this page in the same commit (AGENTS.md,
-// "Privacy"). What it says of Vercel's counting and measuring comes from
+// the browser, or what is saved in it, must change this page in the same
+// commit (AGENTS.md, "Privacy"). What it says of Vercel's counting and measuring comes from
 // Vercel's documentation, linked below from each section, with two things
 // read from the Speed Insights script itself because the documentation
 // leaves them out: that each measurement says how the page was opened, and
@@ -51,6 +53,16 @@ const SECTIONS: ReadonlyArray<Section> = [
     paragraphs: [
       [
         'Your chosen tuning and reference pitch are saved in your browser, so they are there next time. They stay on your device. The site sets no cookies.',
+      ],
+      // Since 0.16.0: the files the service worker keeps (src/worker/
+      // kept.ts has the list). They are the build's own output, the same
+      // bytes for everyone, and nothing a visitor does is ever written
+      // into them. Clearing a site's data in a browser removes its
+      // caches, its service worker and its `localStorage` together, hence
+      // the last clause. If the worker is ever retired (AGENTS.md,
+      // "Offline"), this paragraph goes.
+      [
+        'The site’s own pages and files are kept on your device too, so that the tuner opens without a connection. They are the same for every visitor and hold nothing about you. Clearing this site’s data in your browser removes them, and your saved tuning with them.',
       ],
     ],
   },

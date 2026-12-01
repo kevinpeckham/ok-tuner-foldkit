@@ -31,6 +31,10 @@ import { pageHeadingAttributes, textLink } from './link'
 // the tunings in words, so it changes when `TUNINGS` in src/tuning.ts does.
 // A test in src/scene.test.ts fails when the list has an instrument that
 // this page does not name.
+// The last says the tuner works without a connection, which the service
+// worker makes true (src/worker/). It has to stay true: the first visit
+// needs a connection, and a browser can clear what a site keeps. If the
+// worker is ever retired (AGENTS.md, "Offline"), the tip goes.
 // `ReadonlyArray<string>` is the house spelling of `readonly string[]`
 // (FOLDKIT.md, "Code Style").
 const HOW_TO_TIPS: ReadonlyArray<string> = [
@@ -43,6 +47,7 @@ const HOW_TO_TIPS: ReadonlyArray<string> = [
   // an iPhone and on Android alike, and where the control is absent, so it
   // names the control and the browser's own menu and neither platform.
   'On a phone or tablet you can add the tuner to your home screen, where it opens like an app: use Add to Home Screen under the tuner if it is there, or look for it in your browser’s menu.',
+  'The tuner works without a connection once it has been opened with one, so it can be used in a rehearsal room with no signal. A browser may clear what it keeps for a site that has not been opened in a while: open the tuner once before you go, to be sure.',
 ]
 
 // VIEW
