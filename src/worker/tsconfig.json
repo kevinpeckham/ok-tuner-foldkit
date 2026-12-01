@@ -1,0 +1,29 @@
+// src/worker/tsconfig.json: how the two service worker files are
+// type-checked.
+//
+// src/worker/sw.ts and src/worker/retire.ts run in a service worker, not
+// in a page. Their global object and their events (`ServiceWorkerGlobalScope`,
+// `ExtendableEvent`, `FetchEvent`) are described by TypeScript's
+// "WebWorker" library. The app is checked with the "DOM" library, which
+// describes a page, and the two cannot be loaded together: each declares
+// `self` and a good deal else in its own way.
+//
+// So the tsconfig.json at the top leaves those two files out, and this
+// one checks them, and whatever they import, with "WebWorker" in place of
+// "DOM". `bun run typecheck` runs the compiler once with each.
+//
+// The modules they import (kept.ts, decide.ts, work.ts) are checked both
+// ways, by this file and by the one at the top, because the tests import
+// them too. They use only what a page and a worker both have.
+{
+  // Everything else is as the app has it: strict, no emitted files.
+  "extends": "../../tsconfig.json",
+  "compilerOptions": {
+    "lib": ["ES2022", "WebWorker"]
+  },
+  "include": ["sw.ts", "retire.ts"],
+  // A setting that is not given here is taken from the file above, and
+  // that file's `exclude` names these two files. An empty list here puts
+  // them back.
+  "exclude": []
+}

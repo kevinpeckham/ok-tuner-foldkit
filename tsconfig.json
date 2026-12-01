@@ -48,5 +48,9 @@
   },
   // Only `src` is checked. `vite.config.ts` and `vitest.config.ts` are not
   // (FINDINGS.md, "`vite.config.ts` is not type-checked or linted").
-  "include": ["src/**/*"]
+  "include": ["src/**/*"],
+  // The two service worker files are checked apart, with the types of a
+  // worker in place of the types of a page: src/worker/tsconfig.json says
+  // why. `bun run typecheck` runs the compiler with both files.
+  "exclude": ["src/worker/sw.ts", "src/worker/retire.ts"]
 }

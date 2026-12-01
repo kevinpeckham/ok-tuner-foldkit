@@ -1924,6 +1924,32 @@ describe('privacy page', () => {
       expect(role('button', { name: 'On / Off' })).toBeAbsent(),
     )
   })
+
+  // Since 0.16.0 a service worker keeps the site's own pages and files on
+  // the device, so that the tuner opens with no connection (src/worker/).
+  // That is something saved on the visitor's device, so the page says so
+  // under that heading: what is kept and why, that nothing about the
+  // visitor is in it, and how to remove it. The sentence about the saved
+  // tuning stays as it was.
+  test('says that the site’s own files are kept on the device, and how to remove them', () => {
+    scene(
+      { update, view },
+      given(privacy),
+      expect(
+        role('heading', { name: 'What is Saved on Your Device', level: 2 }),
+      ).toExist(),
+      expect(
+        text(
+          'Your chosen tuning and reference pitch are saved in your browser, so they are there next time. They stay on your device. The site sets no cookies.',
+        ),
+      ).toExist(),
+      expect(
+        text(
+          'The site’s own pages and files are kept on your device too, so that the tuner opens without a connection. They are the same for every visitor and hold nothing about you. Clearing this site’s data in your browser removes them, and your saved tuning with them.',
+        ),
+      ).toExist(),
+    )
+  })
 })
 
 // The Built With page: what the app is made of, as groups of cards. Each
@@ -3211,6 +3237,20 @@ describe('add to home screen', () => {
         expect(
           text(
             'On a phone or tablet you can add the tuner to your home screen, where it opens like an app: use Add to Home Screen under the tuner if it is there, or look for it in your browser’s menu.',
+          ),
+        ).toExist(),
+      )
+    })
+
+    // Since 0.16.0. The tip has to stay true: the first visit needs a
+    // connection, and a browser can clear what a site keeps.
+    test('has a tip about using the tuner without a connection', () => {
+      scene(
+        { update, view },
+        given(init(urlOf('http://localhost/how-to')).model),
+        expect(
+          text(
+            'The tuner works without a connection once it has been opened with one, so it can be used in a rehearsal room with no signal. A browser may clear what it keeps for a site that has not been opened in a while: open the tuner once before you go, to be sure.',
           ),
         ).toExist(),
       )
