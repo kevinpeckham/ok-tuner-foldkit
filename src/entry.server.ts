@@ -223,8 +223,10 @@ export const renderDocument: Server.DocumentRenderer = (application, assets) =>
 //
 // `Server.renderToString` is the build's stand-in for the runtime. It calls
 // `init` with the address, calls `view` with the Model that comes back, and
-// turns the result into HTML. It does not run the Command that `init`
+// turns the result into HTML. It does not run the Commands that `init`
 // returned: Commands run in the browser, after it has taken the page over.
+// So the build needs nothing those Commands need, not even the service one
+// of them asks the runtime for (`resources` in src/entry.ts).
 // The first argument is the same kind of configuration that src/entry.ts
 // gives `Runtime.makeApplication`, cut down to what a single render needs.
 // `routing: {}` says the app has routing, so that `init` is given the

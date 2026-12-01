@@ -188,9 +188,9 @@ const application = Runtime.makeApplication({
 // container. `hydrate` takes over the HTML it finds: it calls `init` with
 // the page's address, draws the first Model in memory, matches the result
 // to the elements in the page and keeps them, attaching their event
-// handlers. Then it runs the Command that `init` returned, which reads the
-// saved preferences, and begins the loop. From here on everything happens
-// inside the runtime.
+// handlers. Then it runs the two Commands that `init` returned, which read
+// the saved preferences and look at the device, and begins the loop. From
+// here on everything happens inside the runtime.
 //
 // The takeover is strict. If the page holds no server-drawn root, or one
 // from another deployment's build, Foldkit stops and makes the page inert

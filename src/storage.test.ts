@@ -4,7 +4,7 @@
 // file is the other half. It runs the two Effects in `src/main.ts` that touch
 // the browser's `localStorage` and checks what they do:
 //
-// - `LoadPreferences`, the Command that `init` returns, to read the saved
+// - `LoadPreferences`, a Command that `init` returns, to read the saved
 //   tuning and A4 once the app has started.
 // - `SavePreferences`, the Command that `update` returns when either changes.
 //

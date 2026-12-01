@@ -190,9 +190,9 @@ const click = (element: Element): MouseEvent => {
 
 // Starts the app and waits until it is running. The page is first drawn
 // with the On / Off button disabled (the tuner is `Booting`), and the
-// button comes alive when the Command that `init` returned has read the
-// saved preferences. So an enabled button also shows that the runtime runs
-// Commands.
+// button comes alive when LoadPreferences, one of the two Commands that
+// `init` returned, has read the saved preferences. So an enabled button
+// also shows that the runtime runs Commands.
 const start = async (
   crash?: Runtime.CrashConfig<Model, Message>,
 ): Promise<void> => {
