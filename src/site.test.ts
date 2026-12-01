@@ -1,18 +1,25 @@
 // site.test.ts: the files and settings that sit outside the app but have to
-// agree with it: robots.txt, sitemap.xml and vercel.json.
+// agree with it: robots.txt, sitemap.xml, vercel.json, and the web app
+// manifest with its icons.
 //
-// None of the three is TypeScript, so nothing checks them against the code
+// None of them is TypeScript, so nothing checks them against the code
 // unless a test does. Vite can import a file as text (`?raw`) and a JSON
 // file as data, and Vitest does the same, so each is read here and held to
-// what the app says: the pages it has and the address it lives at.
+// what the app says: the pages it has, the address it lives at, its name
+// and its colours.
+import { Schema } from 'effect'
 import { describe, expect, test } from 'vitest'
 
+import manifestText from '../public/manifest.webmanifest?raw'
 import robots from '../public/robots.txt?raw'
 import sitemap from '../public/sitemap.xml?raw'
 import vercelConfig from '../vercel.json'
-import { NOT_FOUND_PATH, pagePaths } from './entry.server'
+import { DOCUMENT_HEAD, NOT_FOUND_PATH, pagePaths } from './entry.server'
+import { AppRoute, tunerRouter } from './route'
 import { SENTRY_DSN } from './sentry'
-import { SITE_ORIGIN } from './site'
+import { MANIFEST_PATH, SITE_NAME, SITE_ORIGIN, THEME_COLOR } from './site'
+import styles from './styles.css?raw'
+import { pageDescription } from './view'
 
 describe('sitemap.xml', () => {
   // The guard against a page being added to the app and not to the
@@ -156,5 +163,287 @@ describe('vercel.json redirects', () => {
         permanent: true,
       },
     ])
+  })
+})
+
+// THE WEB APP MANIFEST
+//
+// public/manifest.webmanifest is what makes the site installable: a JSON
+// file that tells a phone the app's name, where it starts, how it opens
+// and which pictures stand for it. A browser reads it from the address in
+// the page's `<link rel="manifest">`. It is a static file, so every fact
+// in it is written a second time, and each test below holds one of them to
+// the place the app says it first.
+
+// The file is JSON with an extension TypeScript does not know, so it is
+// imported as text and decoded here. `Schema.decodeUnknownSync` checks the
+// parsed value against the shape and throws, naming the field, if the file
+// is not what these tests expect. The Schema lists every member the file
+// has, and `onExcessProperty: 'error'` makes a member it does not list a
+// failure too: adding one to the file means deciding here what holds it.
+const ManifestIcon = Schema.Struct({
+  src: Schema.String,
+  sizes: Schema.String,
+  type: Schema.String,
+  purpose: Schema.Literals(['any', 'maskable']),
+})
+const Manifest = Schema.Struct({
+  name: Schema.String,
+  short_name: Schema.String,
+  description: Schema.String,
+  id: Schema.String,
+  start_url: Schema.String,
+  scope: Schema.String,
+  display: Schema.String,
+  theme_color: Schema.String,
+  background_color: Schema.String,
+  icons: Schema.Array(ManifestIcon),
+})
+const manifest = Schema.decodeUnknownSync(Manifest)(JSON.parse(manifestText), {
+  onExcessProperty: 'error',
+})
+
+// Every PNG in public/, as Vite sees the folder. `import.meta.glob` is
+// Vite's way to import every file a pattern fits: here eagerly, and with
+// `?inline`, which gives each file as a `data:` address holding its bytes
+// in base64. That is how a test with no file system reads a picture.
+const publicPngs: Record<string, string> = import.meta.glob('../public/*.png', {
+  eager: true,
+  query: '?inline',
+  import: 'default',
+})
+
+// The size a PNG file says it is. The file starts with eight bytes of
+// signature and eight that open its first chunk, and then come the width
+// and the height as four bytes each, most significant first. The byte
+// after the bit depth is the colour type: 6 has transparency, 2 has none.
+const pngOf = (address: string) => {
+  const bytes = Uint8Array.from(atob(address.split(',')[1] ?? ''), character =>
+    character.charCodeAt(0),
+  )
+  const view = new DataView(bytes.buffer)
+
+  return {
+    width: view.getUint32(16),
+    height: view.getUint32(20),
+    hasTransparency: view.getUint8(25) === 6,
+  }
+}
+
+// OKLCH TO SRGB
+//
+// The page's ground is written in the stylesheet as an `oklch()` colour,
+// and a manifest and a `theme-color` tag take a hex colour, so the same
+// colour is written twice in two notations. This is the conversion, by the
+// steps of the CSS Color 4 specification: OKLCH to OKLab (the hue is an
+// angle), OKLab to linear sRGB (two matrices, with a cube between), then
+// the sRGB transfer curve, and each channel clipped to what sRGB can hold
+// and rounded to a byte. Chrome paints the same bytes: a canvas filled
+// with `oklch(0.115 0.048 259.91)` reads back 0, 4, 22.
+const oklchToHex = (lightness: number, chroma: number, hue: number): string => {
+  const a = chroma * Math.cos((hue * Math.PI) / 180)
+  const b = chroma * Math.sin((hue * Math.PI) / 180)
+  const long = (lightness + 0.3963377774 * a + 0.2158037573 * b) ** 3
+  const medium = (lightness - 0.1055613458 * a - 0.0638541728 * b) ** 3
+  const short = (lightness - 0.0894841775 * a - 1.291485548 * b) ** 3
+  const linear = [
+    4.0767416621 * long - 3.3077115913 * medium + 0.2309699292 * short,
+    -1.2684380046 * long + 2.6097574011 * medium - 0.3413193965 * short,
+    -0.0041960863 * long - 0.7034186147 * medium + 1.707614701 * short,
+  ]
+  const toByte = (channel: number): number => {
+    const curved =
+      channel <= 0.0031308
+        ? 12.92 * channel
+        : 1.055 * channel ** (1 / 2.4) - 0.055
+
+    return Math.round(Math.min(1, Math.max(0, curved)) * 255)
+  }
+
+  return `#${linear.map(channel => toByte(channel).toString(16).padStart(2, '0')).join('')}`
+}
+
+describe('manifest.webmanifest', () => {
+  // The name under the tile, and in the browser's install prompt.
+  // `short_name` is what a phone uses when the name is too long for the
+  // space, so it has to fit: the guidance is twelve characters or fewer.
+  test('is named as the site is', () => {
+    expect(manifest.name).toBe(SITE_NAME)
+    expect(manifest.short_name).toBe(SITE_NAME)
+    expect(manifest.short_name.length).toBeLessThanOrEqual(12)
+  })
+
+  // The sentence Chrome may show in its install prompt is the home page's
+  // own: the one under the tuner and in a search result.
+  test('describes the app in the home page’s own sentence', () => {
+    expect(manifest.description).toBe(pageDescription(AppRoute.Tuner()))
+  })
+
+  // An installed app opens at the tuner, `/`, and every page of the site
+  // is inside it (`scope`). `id` is what a browser knows the app by: kept
+  // equal to the start address, and never changed, or a phone would take
+  // an update for another app.
+  test('starts at the tuner, and covers the whole site', () => {
+    expect(manifest.start_url).toBe(tunerRouter())
+    expect(manifest.id).toBe(manifest.start_url)
+    expect(manifest.scope).toBe('/')
+    expect(pagePaths.every(path => path.startsWith(manifest.scope))).toBe(true)
+  })
+
+  // `standalone` is a window of its own with no address bar. It is one of
+  // the values Chrome asks for before it offers to install, and the only
+  // one iOS supports.
+  test('opens in a window of its own', () => {
+    expect(manifest.display).toBe('standalone')
+  })
+
+  // The two colours a phone paints before and around the page: the bar
+  // over an installed app, and the screen shown while it opens. Both are
+  // the page's ground, so nothing flashes.
+  test('takes its two colours from the page’s ground', () => {
+    expect(manifest.theme_color).toBe(THEME_COLOR)
+    expect(manifest.background_color).toBe(THEME_COLOR)
+  })
+
+  // The page's ground is `--color-oxford-dark` in the stylesheet. This
+  // reads that line, converts it and compares, so a change of the colour
+  // there fails here until `THEME_COLOR`, the manifest and the head
+  // follow.
+  test('and that colour is the stylesheet’s, converted from oklch', () => {
+    const ground =
+      /--color-oxford-dark:\s*oklch\(([\d.]+) ([\d.]+) ([\d.]+)\)/.exec(styles)
+
+    expect(ground).not.toBeNull()
+    expect(
+      oklchToHex(Number(ground?.[1]), Number(ground?.[2]), Number(ground?.[3])),
+    ).toBe(THEME_COLOR)
+  })
+
+  // The conversion itself, on colours whose answers are known: black,
+  // white, and sRGB's own red, whose OKLCH coordinates are in the
+  // specification.
+  test('the conversion gives the known answers', () => {
+    expect(oklchToHex(0, 0, 0)).toBe('#000000')
+    expect(oklchToHex(1, 0, 0)).toBe('#ffffff')
+    expect(oklchToHex(0.627955, 0.257683, 29.2339)).toBe('#ff0000')
+  })
+
+  // Chrome will not offer to install a site unless the manifest has a 192
+  // pixel and a 512 pixel icon. The third is for Android, which cuts a
+  // tile's icon to a shape of its own: `maskable` says this picture has a
+  // solid ground to every edge and can be cut.
+  test('lists a 192 and a 512 pixel icon, and a maskable one', () => {
+    expect(
+      manifest.icons.map(({ sizes, purpose }) => `${sizes} ${purpose}`),
+    ).toEqual(['192x192 any', '512x512 any', '512x512 maskable'])
+    expect(manifest.icons.map(({ type }) => type)).toEqual([
+      'image/png',
+      'image/png',
+      'image/png',
+    ])
+  })
+
+  // Each icon is a file in public/, which Vite serves from the site's
+  // root, and each is the size the manifest says: a browser that finds
+  // another size may refuse the icon.
+  test('each icon is a file in public/, of the size it claims', () => {
+    const listed = manifest.icons.map(({ src, sizes }) => {
+      const address = publicPngs[`../public${src}`]
+
+      return {
+        src,
+        sizes,
+        actual:
+          address === undefined
+            ? 'no such file'
+            : `${pngOf(address).width}x${pngOf(address).height}`,
+      }
+    })
+
+    expect(listed.map(({ actual }) => actual)).toEqual(
+      listed.map(({ sizes }) => sizes),
+    )
+  })
+
+  // A maskable icon must have no transparent corners: Android would show
+  // whatever it puts behind them. The others are the favicon's disc, with
+  // corners that are.
+  test('only the maskable icon is without transparency', () => {
+    expect(
+      manifest.icons.map(
+        ({ src }) => pngOf(publicPngs[`../public${src}`] ?? '').hasTransparency,
+      ),
+    ).toEqual([true, true, false])
+  })
+
+  // The home-screen icon iOS uses is not in the manifest: it is the
+  // `apple-touch-icon` in the head, which takes precedence there. It is
+  // 180 pixels and solid, since iOS fills transparency with a colour of
+  // its own.
+  test('the icon for iOS is 180 pixels and solid', () => {
+    const appleTouchIcon = pngOf(
+      publicPngs['../public/apple-touch-icon.png'] ?? '',
+    )
+
+    expect(appleTouchIcon).toEqual({
+      width: 180,
+      height: 180,
+      hasTransparency: false,
+    })
+  })
+
+  // The page says where the manifest is, and the file is there: its name
+  // is written three times (the file, the constant, the head).
+  test('is at the address the head gives', () => {
+    expect(MANIFEST_PATH).toBe('/manifest.webmanifest')
+    expect(DOCUMENT_HEAD).toContain(
+      `<link rel="manifest" href="${MANIFEST_PATH}" />`,
+    )
+  })
+
+  // The media type registered for a manifest is `application/manifest+json`.
+  // Vercel's documentation does not say what type it gives a file ending
+  // in `.webmanifest`, so `vercel.json` says it: one rule, for the
+  // manifest's address alone. Chrome reads a manifest whatever its type
+  // (tried in headless Chrome with three other types), so this is for the
+  // browsers that were not tried.
+  test('is served with the media type registered for a manifest', () => {
+    const typed = vercelConfig.headers.filter(rule =>
+      rule.headers.some(({ key }) => key === 'Content-Type'),
+    )
+
+    expect(typed).toEqual([
+      {
+        source: MANIFEST_PATH,
+        headers: [{ key: 'Content-Type', value: 'application/manifest+json' }],
+      },
+    ])
+  })
+
+  // The manifest is fetched under the policy's `manifest-src`, which this
+  // policy does not set, so `default-src` decides: the site only. The
+  // manifest and its icons are on the site, so nothing had to be allowed.
+  test('is allowed by the content security policy as it stands', () => {
+    const policy =
+      vercelConfig.headers
+        .flatMap(rule => rule.headers)
+        .find(({ key }) => key === 'Content-Security-Policy')?.value ?? ''
+
+    expect(policy).toContain("default-src 'self'")
+    expect(policy).not.toContain('manifest-src')
+    expect(MANIFEST_PATH.startsWith('/')).toBe(true)
+    expect(manifest.icons.every(({ src }) => src.startsWith('/'))).toBe(true)
+  })
+
+  // Anything under /assets/ is kept by a browser for a year (the caching
+  // rule above), which is right only for a file with a hash in its name.
+  // The manifest and the icons have fixed names, so they must not be
+  // there: a phone would go on using its first copy.
+  test('neither the manifest nor an icon is under /assets/', () => {
+    expect(
+      [MANIFEST_PATH, ...manifest.icons.map(({ src }) => src)].filter(path =>
+        path.startsWith('/assets/'),
+      ),
+    ).toEqual([])
   })
 })
