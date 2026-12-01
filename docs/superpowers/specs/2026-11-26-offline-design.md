@@ -222,4 +222,4 @@ Unit tests for the rules, the list, the worker's functions with stand-ins for th
 
 ## What was checked, and what was not
 
-Checked in headless Chrome 150 against builds served on `localhost` with the site's headers (91 checks, all passing): every item under "Checking it", the way out included. Not checked: anything on a real phone, Safari and Firefox at all, the build step on Vercel's machine before the pull request's preview build, and `/sw.js` as Vercel serves it. `FINDINGS.md`, "What is still untried on a real phone", has the list for a person.
+Checked in headless Chrome 150 against builds served on `localhost` with the site's headers (91 checks, all passing): every item under "Checking it", the way out included. The build step ran on Vercel's machine for the pull request's preview (Bun 1.4.4, "14 files kept" in the build log). Not checked: anything on a real phone, Safari and Firefox at all, and `/sw.js` as Vercel serves it, which a preview hides behind Vercel's sign-in. `FINDINGS.md`, "What is still untried on a real phone", has the list for a person.

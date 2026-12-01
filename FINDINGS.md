@@ -1244,7 +1244,7 @@ Version 0.8.0 made the tuner usable without sight, and nobody listened to it: no
 - **`exclude` is inherited.** The second file extends the first, and without an `exclude` of its own it inherited the first one's, which names the very two files it is there to check. It has `"exclude": []`.
 - **`declare const self: ServiceWorkerGlobalScope`** inside a file that has imports is local to that file, so it narrows `self` without a type assertion (which the lint refuses) and without clashing with the library's declaration.
 - **`URL.canParse` would have broken the worker on older iPhones.** It is newer than iOS 16. Called in a `fetch` listener, it would have thrown on every request there, and a listener that throws answers nothing: offline use would have failed silently on those phones. `new URL` in a `try` is used. Not seen on a phone: read from the compatibility tables, and caught in review of the first draft.
-- **Not yet seen:** Bun's bundler on Vercel's build machine. The pull request's preview build is the first proof.
+- **Seen on Vercel's build machine,** in the log of the pull request's preview build: Bun 1.4.4 there (1.4.5 here), and the line `wrote /sw.js: 14 files kept`. So the source maps, which only a Vercel build writes, were not counted: the Sentry plugin had deleted them, and the rules would have left them out anyway. The file as Vercel serves it was not fetched: a preview is behind Vercel's sign-in.
 - **Where.** `scripts/offline.ts`, `src/worker/tsconfig.json`, the `typecheck` and `build` scripts in `package.json`.
 
 ### Two kinds of icon for a home screen, drawn by Chrome from the command line (2026-12-01, icons)
