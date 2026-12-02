@@ -21,11 +21,11 @@ Most of the growth is not the tuner. It is everything a page gets for free insid
 
 ## First, decide which of three things you are doing
 
-|                                                   | Do this when                                                                                                                                                                                                   | Cost                                                                                                     |
-| ------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
-| **Leave it in SvelteKit**                         | The feature is mostly forms, lists and data from the server. SvelteKit's remote functions, load functions and server rendering are doing the work, and Foldkit would replace them with nothing better.         | None.                                                                                                    |
-| **Embed a Foldkit element in the SvelteKit page** | The feature is a self-contained machine that runs in the browser: it has states, timing, and something live to hold open (a microphone, an audio graph, a socket). The page around it should stay SvelteKit's. | A second way of writing code in one repository. See "Embedding, not moving", below. Not yet tried by us. |
-| **Move it to a standalone Foldkit app**           | The feature can stand as a product of its own, or the point is to learn Foldkit on something real.                                                                                                             | Everything in this playbook.                                                                             |
+|                                                   | Do this when                                                                                                                                                                                                   | Cost                                                                                                                                           |
+| ------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Leave it in SvelteKit**                         | The feature is mostly forms, lists and data from the server. SvelteKit's remote functions, load functions and server rendering are doing the work, and Foldkit would replace them with nothing better.         | None.                                                                                                                                          |
+| **Embed a Foldkit element in the SvelteKit page** | The feature is a self-contained machine that runs in the browser: it has states, timing, and something live to hold open (a microphone, an audio graph, a socket). The page around it should stay SvelteKit's. | A second way of writing code in one repository. See "Embedding, not moving", below. Tried once, as a spike (2026-12-02): it works, at a price. |
+| **Move it to a standalone Foldkit app**           | The feature can stand as a product of its own, or the point is to learn Foldkit on something real.                                                                                                             | Everything in this playbook.                                                                                                                   |
 
 OK Tuner was the third kind, chosen on purpose for learning. For Stem Shovel's other tools the second is the likelier answer.
 
@@ -164,7 +164,7 @@ And one thing no layer covers: **a person with the real device.** Screen readers
 
 ## Embedding, not moving
 
-Foldkit can run inside a page it does not own. This was read from the installed package (`foldkit` 0.170.0) and from Foldkit's own example, `repos/foldkit/examples/embedding`. **We have not run it inside SvelteKit.** Everything under "What to find out" is a question, not a result.
+Foldkit can run inside a page it does not own: the installed package (`foldkit` 0.170.0) has an API for it, and Foldkit's own example is `repos/foldkit/examples/embedding`. On 2026-12-02 it was tried once: OK Tuner's pedal was cut down to an element and embedded in a scratch branch of Stem Shovel, beside the Svelte tuner. "What the spike found" has the results. It was a spike, in headless Chrome only, and none of it is shipped.
 
 ### How it works
 
@@ -200,33 +200,50 @@ export const makeTunerElement = (container: HTMLElement, flags: Flags) =>
 
 `crash.report` is where the element hands a crash to the host's Sentry, with the Model and the Message that broke it. An element's crash view returns `Html` for its own container, not a whole document.
 
-The Svelte side would be a thin component. A sketch, untried:
+The Svelte side is a thin component. The shape that worked in the spike:
 
 ```svelte
 <script lang="ts">
 	import { onMount } from 'svelte'
-	import { Runtime } from 'foldkit'
-	import { makeTunerElement } from '$lib/tuner/element'
 
-	let { source, onrunning } = $props()
+	let { onrunning, oncrash } = $props()
 	let container: HTMLElement
 
 	onMount(() => {
-		const handle = Runtime.embed(makeTunerElement(container, { a4: 440 }))
-		const stop = handle.ports.runningChanged.subscribe(onrunning)
-		handle.ports.sourceChanged.send(source)
+		let destroyed = false
+		let teardown = () => {}
+
+		// Imported here, not at the top: see "the server" below.
+		void import('./element').then(({ embedTuner }) => {
+			if (destroyed) return
+			const handle = embedTuner(container, {}, oncrash)
+			const stop = handle.ports.runningChanged.subscribe(onrunning)
+			teardown = () => {
+				stop()
+				handle.dispose()
+			}
+		})
 
 		return () => {
-			stop()
-			handle.dispose()
+			destroyed = true
+			teardown()
 		}
 	})
 </script>
 
-<div bind:this={container} style="min-height: 400px"></div>
+<!-- The wrapper is Svelte's and holds the element's room. -->
+<div style="min-height: 399px">
+	<div bind:this={container} id="foldkit-tuner"></div>
+</div>
 ```
 
-The original's props map straight onto it: `source` is an inbound Port, `onrunning` an outbound one, `autostart` a Flag.
+Three things in it were learned the hard way:
+
+- **The container sits inside a wrapper that Svelte owns.** Foldkit replaces the container element with the view's own root, and puts it back, empty, on `dispose`.
+- **The container has an `id`.** Under a dev server Foldkit draws nothing into a container without one, and says so only in the console.
+- **The element is imported inside `onMount`.** A plain import at the top works, but puts Effect into the route's server code: 219 kB against 5 kB, for a component the server only ever draws as an empty box.
+
+The original's props map onto it, with one exception: `onrunning` is an outbound Port and `autostart` a Flag, but `source` is a live audio node, which cannot cross a Port. That one needs a design.
 
 ### What it would give
 
@@ -236,25 +253,52 @@ The original's props map straight onto it: `source` is an inbound Port, `onrunni
 - **Crash reports with the Model and the Message that broke it,** and Foldkit's devtools: the history of Messages, replayed.
 - **A typed edge.** The host cannot reach into the element. What crosses is a Flag or a Port, each with a Schema.
 
-Stem Shovel would not gain new telemetry by it: it already has Sentry. It would gain better evidence in a report, and fewer states to report about.
+Stem Shovel would not gain new telemetry by it: it already has Sentry. It would gain better evidence in a report, and fewer states to report about. The spike saw each of these hold.
 
 ### What it would cost
 
 - **Two ways of writing code in one repository,** with two sets of rules, two test styles and two lint configurations. This is the real cost, and it is paid by every later change and every agent.
-- **Bytes on the routes that use it.** Effect and Foldkit were about 300 kB of OK Tuner's script before compression. Stem Shovel imports Effect in three of its state modules, so part of that may already be paid: not measured.
-- **No server rendering for the element.** `Runtime.hydrate` takes a whole application, not an element, so an embedded element is drawn in the browser after the page loads. The container must hold its room, or the page jumps.
-- **One version of Effect for both.** Foldkit 0.170.0 asks for `effect` `~4.1.0`. Stem Shovel is on 4.0.6 and would move to 4.1 first.
+- **Bytes on the routes that use it.** Measured in the spike: about 398 kB more script on the route, 112 kB as Brotli. None of it was already paid: before the spike, Effect was in one client chunk of 262, the song page's.
+- **No server rendering for the element.** `Runtime.hydrate` takes a whole application, not an element, so an embedded element is drawn in the browser after the page loads. The container must hold its room, to the pixel, or the page jumps.
+- **One version of Effect for both.** Foldkit 0.170.0 asks for `effect` `~4.1.0`. Stem Shovel was on 4.0.6. In the spike the move to 4.1.0 changed nothing: the same 6,412 tests passed and the type check was the same, before and after.
 
-### What to find out, with a spike
+### What the spike found
 
-1. Does `@foldkit/vite-plugin` sit beside SvelteKit's plugin under Vite+? Is it needed at all for an embedded element, or only for hot reload and the devtools?
-2. Does UnoCSS pick up class names from the Foldkit source files, the multi-line class strings included?
-3. `@foldkit/ui` moves open lists and menus to a portal at the start of `<body>`. Does that sit correctly over Stem Shovel's layout and its own popovers?
-4. What does one route's script weigh before and after?
-5. Does a client-side navigation away always reach `dispose`, and is the microphone closed when it does?
-6. Does a crash inside the element leave the rest of the page working, and does the report reach the host's Sentry with the Model attached?
+Done on 2026-12-02 in a worktree of Stem Shovel, on a local branch that was never pushed. A check script of 54 checks passed against the dev server and against a production build, with and without Foldkit's Vite plugin. Headless Chrome only: no phone, no Safari.
 
-A day's work would answer all six: embed OK Tuner's tuner in a scratch branch of Stem Shovel at `/tuner`, beside the Svelte one, and measure.
+**It works.** The pedal ran inside Stem Shovel's layout, read a 110 Hz tone as A2 exactly as the Svelte tuner beside it did, and talked to the page through Ports in both directions. About three quarters of `main.ts` and `view.ts` came across untouched, and six modules (pitch, intonation, tunings, preferences, microphone, the icon) were copied byte for byte.
+
+| Question                                    | Answer                                                                                                                                                                                                                                                                                                                                                 |
+| ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Does it build under SvelteKit and Vite+?    | Yes, with no Foldkit plugin at all, in development and in a production build.                                                                                                                                                                                                                                                                          |
+| Should Foldkit's Vite plugin be added?      | Not as it is. It runs, but it turns every hot update in the whole app into a full page reload, and it rewrites the host's own modules (470 of them grew, and all client chunks together by 206 kB). Without it the element loses its devtools and loses its Model on a hot update.                                                                     |
+| Does UnoCSS make the classes?               | Not by default: it does not read `.ts` files, and 36 of 132 classes were missing. One line, `// @unocss-include` at the top of the view file, fixes it, class strings written one to a line included. Three theme colours and one custom utility had to be added. Computed styles then matched OK Tuner's, element by element, at 1280 and 390 pixels. |
+| Do open lists and menus sit right?          | In a page, yes: above the content and anchored to their buttons. Two limits, below.                                                                                                                                                                                                                                                                    |
+| What does it weigh?                         | 398 kB more script on a first visit, 127 kB as gzip, 112 kB as Brotli: Effect 184 kB, Foldkit 141 kB, Foldkit UI 37 kB, the tuner itself 20 kB. For scale, Sentry is about 400 kB of the same page.                                                                                                                                                    |
+| Does leaving the page close the microphone? | Yes, every way tried: a link, the Back button, the host removing the component, and a hot update. A fresh embed worked on each return.                                                                                                                                                                                                                 |
+| Does a crash stay inside the element?       | Yes. The element showed its own crash view in its own box, and the rest of the page kept working: the Svelte tuner, the menus and the links. The host's Sentry would have been sent one event carrying the Model and a tag for the feature (captured, not sent).                                                                                       |
+
+**What it turned up that nobody had asked:**
+
+- **Inside a native popover, an open list is painted behind the popover.** Foldkit allows for a `<dialog>` ancestor and not for `popover`. Stem Shovel's floating panels, which hold the tuner on the recorder and looper pages, would likely cover it the same way (read from the CSS, not run). `anchor: { portal: false }` is the probable way out, and was not tried.
+- **Two of the same element on one page collide.** The ids of the list and the menu are fixed strings, so the second pedal's list opened under the first one's button. An element that may appear twice needs an id prefix, passed as a Flag.
+- **`dispose` and a crash do not tell the host.** No last value goes out on a Port, so the host's own "is it running" stayed true. The host resets its state itself.
+- **A crash still does not close the microphone by itself.** The element's `crash.report` did it, as OK Tuner's does.
+- **The element's height is the element's to know.** The wrapper reserved the pedal's minimum height, 380 pixels, the pedal was 399, and the page moved by 19.
+- **The Foldkit code is in another style.** Stem Shovel's format check, its dead-code audit and its test setup each flagged it on the first run. No lint rule of substance did, and it type-checked unchanged.
+
+**Not answered:** what the devtools show for an embedded element; whether a plugin limited to the Foldkit folder would keep the gains without the harm; what the server function weighs on Vercel and how a cold start changes; and anything on a real device.
+
+**Where it is.** The branch `spike/foldkit-tuner-embed` in Stem Shovel's repository on the VM, local only. The scripts and screenshots were session scratch.
+
+### What a real embed would still need
+
+- A decision on the plugin: none, or a wrapper round it that touches only the Foldkit folder.
+- An id prefix per instance, and a plan for lists and menus wherever the element sits in a popover or a floating panel.
+- The exact height held, and the host's state reset on `dispose` and on a crash.
+- A design for whatever the original took as a live object (the tuner's `source`).
+- A home for the second code style: its own format and lint settings, and its own test setup.
+- The checks of "How it was checked", from the Story tests to a real phone.
 
 ### Which features would be worth it
 
@@ -263,6 +307,8 @@ The ones that are machines, not forms: the tuner, the metronome, the drum machin
 Not worth it: anything built on remote functions, forms and the database (projects, songs, sessions, settings, sign-in, admin). SvelteKit is the right tool there, and an embedded element would only be asking the host for everything it needs.
 
 A fair rule: embed when the feature's hard bugs are about **state and time in the browser**. Leave it when they are about **data and the server**.
+
+And one about weight. The 112 kB is paid once per visit for the framework and Effect, and each further element adds only its own code: the tuner's was 20 kB. One embedded tool is expensive. Several, on pages a person moves between, share the cost. On a page that must load fast for a first-time visitor, it may be the reason to say no.
 
 ## The checklist
 
