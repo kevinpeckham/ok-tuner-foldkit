@@ -1869,14 +1869,33 @@ describe('pages', () => {
       expect(role('heading', { name: 'Tuner', level: 1 })).toHaveClass(
         'sr-only',
       ),
-      // The two sentences sit in a paragraph that also holds the link to
-      // the how-to page, so the paragraph's text is more than the
-      // sentences, and a pattern finds them inside it.
+      // The two sentences that say what the site is. A pattern finds them,
+      // so the test does not depend on how the text is cut into nodes.
       expect(
         text(
           /OK Tuner is a free chromatic instrument tuner that works in the browser\. Designed for guitar, bass, ukulele and other stringed instruments\./,
         ),
       ).toExist(),
+    )
+  })
+
+  // On a phone the first screen is the tuner and the link under it, and
+  // the sentences are not shown (Kevin, 2026-12-02). They are still in the
+  // page, for a screen reader and for a search engine: `sr-only` again,
+  // undone from the `sm` width up by `sm:not-sr-only`. If the first class
+  // went, a phone would show the sentences. If the second went, nothing
+  // would show them at any width.
+  test('the sentences about the site are in the page at every width, and shown from the sm width up', () => {
+    const sentences = text(
+      /OK Tuner is a free chromatic instrument tuner that works in the browser\./,
+    )
+
+    scene(
+      { update, view },
+      given(onRoute(AppRoute.Tuner())),
+      expect(sentences).toHaveClass('sr-only'),
+      expect(sentences).toHaveClass('sm:not-sr-only'),
+      expect(sentences).not.toHaveClass('hidden'),
     )
   })
 })

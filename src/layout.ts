@@ -59,11 +59,24 @@ export const PAGE_CLASS = `
   text-slate-200
   w-full`
 
-// `flex-1` takes whatever height the header and the footer leave. The space
-// at the sides is the page's own (`page-x-padding` above), so the header,
-// the `<main>` and the footer line up without each repeating it.
+// `min-h-screen` makes the `<main>` at least as tall as the window, on
+// every page. The header is above it, so the footer always starts below
+// the first screen: someone opening the tuner sees the brand, the tuner
+// and what is under it, and scrolls for the small print (Kevin,
+// 2026-12-02). The price is that every page scrolls, the not-found page
+// included, although it has three lines on it.
+//
+// `flex-1` once did a smaller version of the same job: it takes whatever
+// height the header and the footer leave in a page that is a window tall
+// (`min-h-screen` on the page, above). With the `<main>` a window tall by
+// itself there is nothing left over for it to take. It is kept so that
+// taking `min-h-screen` off here gives the old layout back.
+//
+// The space at the sides is the page's own (`page-x-padding` above), so
+// the header, the `<main>` and the footer line up without each repeating
+// it.
 /** The `<main>` of every screen. */
-export const MAIN_CLASS = 'flex-1 pb-12'
+export const MAIN_CLASS = 'flex-1 pb-12 min-h-screen'
 
 // The block that a screen's content sits in. It fills the width the page
 // leaves, and is aligned to the left edge. Until 2026-11-30 it was a centred

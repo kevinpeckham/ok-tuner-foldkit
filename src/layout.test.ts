@@ -9,7 +9,7 @@
 // page has no minimum width").
 import { describe, expect, test } from 'vitest'
 
-import { PAGE_CLASS } from './layout'
+import { MAIN_CLASS, PAGE_CLASS } from './layout'
 
 describe('PAGE_CLASS', () => {
   // `w-screen` is the window's width with its scrollbar included. Where a
@@ -36,5 +36,14 @@ describe('PAGE_CLASS', () => {
     const classes = PAGE_CLASS.split(/\s+/)
 
     expect(classes.filter(name => name.includes('min-w-'))).toEqual([])
+  })
+})
+
+// The `<main>` is at least as tall as the window, on every page, so the
+// footer starts below the first screen and is reached by scrolling
+// (Kevin, 2026-12-02).
+describe('MAIN_CLASS', () => {
+  test('is at least a window tall, so the footer starts below the first screen', () => {
+    expect(MAIN_CLASS.split(/\s+/)).toContain('min-h-screen')
   })
 })
