@@ -21,7 +21,7 @@ It is a port of the tuner in Stem Shovel, written to learn Foldkit. Live at <htt
 - `src/offline.ts` and `src/worker/`: working without a connection. A service worker keeps the site's own pages and files on the device. `src/worker/` is that worker, a small second program with no Foldkit or Effect in it: what is kept (`kept.ts`), what to do with a request (`decide.ts`), the work itself (`work.ts`), and the two files that wire it to the browser (`sw.ts`, and `retire.ts`, which removes it again). `scripts/offline.ts` is the build step that writes it to `/sw.js`.
 - `src/site.ts`: the version and the addresses the footer and the Built With page link to.
 
-The design and the implementation plan are in `docs/superpowers/`. Gotchas, and the reasons behind the less obvious choices, are in [`FINDINGS.md`](./FINDINGS.md). Planned work is in [`docs/backlog.md`](./docs/backlog.md).
+The design and the implementation plan are in `docs/superpowers/`. Gotchas, and the reasons behind the less obvious choices, are in [`FINDINGS.md`](./FINDINGS.md). Planned work is in [`docs/backlog.md`](./docs/backlog.md). What the port taught, written for the next one, is in [`docs/sveltekit-to-foldkit-playbook.md`](./docs/sveltekit-to-foldkit-playbook.md).
 
 ## Reading the code
 
@@ -108,7 +108,7 @@ The site can be installed on a phone: a tile on the home screen that opens the t
 
 On the home page, a control called "Add to Home Screen" appears beside "Instructions" on a phone or tablet, when it can do something. In Chrome, Edge and Samsung Internet on Android it shows the browser's own install prompt. On an iPhone or iPad, where no page can start that, it opens a note with the steps. Everywhere else there is no control. `src/install.ts` has the rule.
 
-None of this has been tried on a real phone: `FINDINGS.md`, "What is still untried on a real phone", is the list.
+Installing was built with no phone to hand. It has since been used from an iPhone's home screen, offline too (2026-12-01), and not yet on Android: `FINDINGS.md`, "What is still untried on a real phone", has what was seen and what is left.
 
 ## Offline
 
