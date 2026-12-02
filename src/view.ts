@@ -631,6 +631,16 @@ export const view = (model: Model, h: HtmlBuilder<Message>): Document => ({
 // The link is an ordinary `<a>` (src/page/link.ts), and `howToRouter()`
 // builds its path, `/how-to`.
 //
+// The paragraph with the two sentences is shown from the `sm` width up
+// (640 pixels) and not on a phone, where the first screen is the tuner
+// and the link under it (Kevin, 2026-12-02). It is not removed there:
+// `sr-only` keeps an element in the page, one pixel in size and clipped,
+// so a screen reader still reads it and a search engine still finds it,
+// and `sm:not-sr-only` undoes that on a wider window. `sm:mt-7` is the
+// space above it, needed only where it shows. The sentences are also the
+// page's description in the `<head>` (`pageDescription` below), at every
+// width.
+//
 // The row is a `<div>` after the paragraph, laid out with flexbox: the
 // link, then the control to its right, with a gap between. The control is
 // not there in the page as the build draws it, and on most devices never
@@ -651,7 +661,17 @@ const tunerPageView = (model: Model, h: HtmlBuilder<Message>): Html =>
     [
       h.h1([...pageHeadingAttributes(h), h.Class('sr-only')], ['Tuner']),
       tunerView(model, h),
-      h.p([h.Class('mt-7 max-w-[600px]')], [TUNER_TEXT]),
+      h.p(
+        [
+          h.Class(`
+            max-w-[600px]
+            opacity-90
+            sr-only
+            sm:not-sr-only
+            sm:mt-7`),
+        ],
+        [TUNER_TEXT],
+      ),
       h.div(
         [
           h.DataAttribute('tuner-links', ''),

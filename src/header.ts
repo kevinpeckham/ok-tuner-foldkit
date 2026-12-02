@@ -40,10 +40,11 @@ export const view = <Message>(
   h: HtmlBuilder<Message>,
 ): Html =>
   h.header(
-    [h.Class('mb-6 pt-4 lg:pt-12')],
+    [h.Class('mb-6 pt-8 lg:pt-12')],
     [
       // The brand: small capitals in the monospaced face, in the accent
-      // colour (`text-accent`, defined in styles.css). `uppercase` is only
+      // colour (`text-accent`, defined in styles.css), at one size on
+      // every window: 18 pixels. `uppercase` is only
       // how it is drawn. The text in the page is still "OK Tuner", which is
       // what a screen reader says and what the tests look for.
       h.a(
@@ -56,7 +57,6 @@ export const view = <Message>(
             text-accent
             text-[18px]
             uppercase
-            lg:text-[22px]
             hover:text-white
             focus-visible:outline-2
             focus-visible:outline-offset-4

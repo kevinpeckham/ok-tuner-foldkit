@@ -163,6 +163,20 @@ Version 0.15.0 made the site installable and added the "Add to Home Screen" cont
 - **Weighed and left: a list that covers its own button.** See "A Listbox cannot be asked to cover its button", under Foldkit and Effect.
 - **Where.** `itemToConfig` in `tuningPickerView`, `src/view.ts`; "a row of the open list is shorter from 640 pixels up" in `src/scene.test.ts`.
 
+### The footer starts below the first screen, and a phone shows no sentences (2026-12-02, layout)
+
+- **What changed.** Three edits by Kevin's hand in Zed, version 0.17.0, reviewed and shipped as they were but for two redundant classes.
+- **The `<main>` is at least a window tall** (`min-h-screen` in `MAIN_CLASS`), on every page. With the header above it, the footer starts exactly one window below the top of the `<main>`: measured at six window sizes, `footer top = header height + window height` on the home page and the not-found page. The first screen is the brand, the tuner and what is under it.
+- **So every page scrolls,** the not-found page included, with three lines on it and a scrollbar. That is the price, and it was the intention.
+- **On a phone the two sentences under the tuner are not shown.** Below 640 pixels the paragraph is `sr-only`: one pixel, clipped, still in the page. A screen reader reads it and a search engine finds it, and the page's description in the `<head>` is the same text at every width. From 640 pixels up `sm:not-sr-only` shows it again, at 90% opacity.
+- **Two classes of the hand edit were taken out, with no change on screen:** `sm:block` (a paragraph is a block) and the first of two `mt-7` (a clipped one-pixel element needs no space above it). Measured before and after at 320, 390, 639, 640, 1024 and 1440 pixels: the same boxes, and 28 pixels above the paragraph wherever it shows. `sm:mt-7` is needed: `sm:not-sr-only` sets the margin to nothing, and the build puts the margin rule after it.
+- **Text that is hidden from the eye on a phone is a risk with a search engine,** which reads the phone's page first and may give less weight to what a visitor cannot see. Not measured. The description in the `<head>` and the how-to page do not depend on it.
+- **The brand is 18 pixels on every window.** It was 22 from the `lg` width up. The header has 32 pixels above it on a phone, where it had 16.
+- **On an iPhone the open note now covers most of the tuner.** It opens upwards from the row under the tuner, and on a phone the paragraph is no longer between the two. Seen in headless Chrome at an iPhone's size: the note covers the foot of the screen, the chips, the list and the On / Off button, until it is closed. In the backlog.
+- **The link-preview picture is a little out of date:** it shows the brand at 22 pixels. Not retaken.
+- **Checked.** `layout-edits-2.ts` in the session's smoke folder measures the paragraph, the brand and the footer at six sizes. The other browser checks pass unchanged, the sideways-scroll check among them.
+- **Where.** `MAIN_CLASS` in `src/layout.ts`; `tunerPageView` in `src/view.ts`; `src/header.ts`. Tests: `src/layout.test.ts`, and "the sentences about the site" in `src/scene.test.ts`.
+
 ### The layout is full width and left aligned, by Kevin's hand (2026-11-30, layout)
 
 - **What changed.** Kevin edited the layout himself, in his editor against the dev server, and this entry records the result. Every screen was one centred column 600 pixels wide. Now the page fills the window, with side space that grows with it (`page-x-padding`), and each piece of content sets its own limit: the tuner 600 pixels, running text a readable line length (`max-w-prose`), the Built With cards the full width.
