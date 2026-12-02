@@ -21,11 +21,11 @@ Most of the growth is not the tuner. It is everything a page gets for free insid
 
 ## First, decide which of three things you are doing
 
-|                                                   | Do this when                                                                                                                                                                                                   | Cost                                                                                                                                           |
-| ------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Leave it in SvelteKit**                         | The feature is mostly forms, lists and data from the server. SvelteKit's remote functions, load functions and server rendering are doing the work, and Foldkit would replace them with nothing better.         | None.                                                                                                                                          |
-| **Embed a Foldkit element in the SvelteKit page** | The feature is a self-contained machine that runs in the browser: it has states, timing, and something live to hold open (a microphone, an audio graph, a socket). The page around it should stay SvelteKit's. | A second way of writing code in one repository. See "Embedding, not moving", below. Tried once, as a spike (2026-12-02): it works, at a price. |
-| **Move it to a standalone Foldkit app**           | The feature can stand as a product of its own, or the point is to learn Foldkit on something real.                                                                                                             | Everything in this playbook.                                                                                                                   |
+|                                                   | Do this when                                                                                                                                                                                                   | Cost                                                                                                                                                                                                                               |
+| ------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Leave it in SvelteKit**                         | The feature is mostly forms, lists and data from the server. SvelteKit's remote functions, load functions and server rendering are doing the work, and Foldkit would replace them with nothing better.         | None.                                                                                                                                                                                                                              |
+| **Embed a Foldkit element in the SvelteKit page** | The feature is a self-contained machine that runs in the browser: it has states, timing, and something live to hold open (a microphone, an audio graph, a socket). The page around it should stay SvelteKit's. | A second way of writing code in one repository. See "Embedding, not moving", below. Tried as a spike in two rounds (2026-12-02): it works, at a price, and the better form is the second round's, "Svelte draws, Foldkit decides". |
+| **Move it to a standalone Foldkit app**           | The feature can stand as a product of its own, or the point is to learn Foldkit on something real.                                                                                                             | Everything in this playbook.                                                                                                                                                                                                       |
 
 OK Tuner was the third kind, chosen on purpose for learning. For Stem Shovel's other tools the second is the likelier answer.
 
@@ -291,14 +291,59 @@ Done on 2026-12-02 in a worktree of Stem Shovel, on a local branch that was neve
 
 **Where it is.** The branch `spike/foldkit-tuner-embed` in Stem Shovel's repository on the VM, local only. The scripts and screenshots were session scratch.
 
+### The second round: Svelte draws, Foldkit decides
+
+The first round embedded an element that Foldkit drew. The second, the same day, asked a different question: could the page's HTML stay SvelteKit's, with Foldkit holding only the state and the decisions? It can, and it is the form to prefer.
+
+**The shape.** One Foldkit program, here called the machine: a Model, Messages, `update`, a managed resource for the audio input, a Subscription for the readings. It has no view. It runs as an element whose `view` is empty, in a `<div>` that is never put in the document. Two things cross its edge:
+
+- **Out:** a snapshot of the Model, on one outbound Port. A Subscription whose dependency is the snapshot sends it whenever it changes, so there is no Command and no extra Message per change.
+- **In:** what the person did, as one tagged union on one inbound Port (`PressedPower`, `ChoseTuning` and so on).
+
+The Svelte component is the original's template, nearly untouched, reading the snapshot where it used to read its own `$state`. SvelteKit renders it on the server in its off state, from a small pure function that a test holds to the machine's `init`.
+
+**Foldkit cannot adopt HTML that Svelte rendered.** That was the literal question, and the answer from Foldkit's source is no: `Runtime.hydrate` takes only a whole application, drawn by Foldkit's own server renderer and stamped with its build id, and it answers a mismatch by freezing the page. So the two do not share the DOM. Svelte owns all of it, and Foldkit owns none.
+
+**What was seen,** against the original tuner on Stem Shovel's own dev server:
+
+- **The same page.** Zero differences in elements, classes, ARIA attributes and 37 computed styles, off, listening and with the list open, at 1280 and 390 pixels. The same behaviour on all 32 items compared: hover start, the saved tuning and its storage key, the reading for the same tone, the error sentences.
+- **The same props.** `autostart`, `onrunning`, `startOnHover`, `source`, and the exported `start()` and `stop()`: it was swapped in at all five places the tuner is used by changing one import.
+- **Neither of the first round's limits.** The list and the menu are Stem Shovel's own controls, so nothing is moved to a portal and no id is fixed: two tuners on a page, a tuner in a floating panel and a tuner in a native popover all worked.
+- **No Foldkit plugin needed,** in development or in a build, because there is no Foldkit view.
+- **Lighter than the drawn element:** 317 kB more script on the page (93 kB as Brotli), against 392 kB (111 kB). Foldkit UI and its positioning library are gone. Foldkit's own renderer is still in the bundle, unused: a machine with no view cannot shed it in 0.170.0.
+- **A little slower to wake.** The button is in the server's HTML, but a press takes effect only once the machine's script has arrived: about 100 ms later than the original, measured on a local build. A press before that is kept and replayed.
+- **Twenty readings a second** through the snapshot cost about 14% more script time than the original while listening.
+
+**A live object goes in through a closure.** The tuner's `source` is an audio node. It cannot cross a Port, and a managed resource may not ask for a service, so the `resources` Layer would not do either. The machine's managed resources are built by a function that is handed the host's getter when the machine starts.
+
+**The glue is written once.** The spike split it from the tuner:
+
+- `defineMachine` (the Foldkit half) takes a machine's Schemas, its `init` and `update`, and two functions, `toSnapshot` and `fromHostEvent`, and returns a function that starts it.
+- `createMachine` (the Svelte half, a `.svelte.ts` module) loads that in the browser only, holds the snapshot as reactive state, and gives the component `snapshot`, `status` and a typed `send`. It also does what every such component would otherwise copy: the import in `onMount`, the case of being destroyed while still loading, the queue of early events, `dispose`, the reset after a crash, and the report to the host's Sentry.
+
+A second, tiny machine (a counter) on the same bridge needed three lines in its component that were not about counting, and added 1 kB to a page that already had the tuner. That is the argument for the pattern in one number: the framework is paid for once.
+
+**Where the code sat,** under Stem Shovel's own rules, with nothing loosened: the bridge and the machines in `src/lib/machines/`, the component in `src/lib/components/`. Stem Shovel's formatter reformatted the Foldkit files and nothing broke. Its lint passed. Its dead-code audit wanted the machines' unused exports dealt with. Fifteen tests ran under its own runner with no setup: Story tests of the machine in Node, tests of the bridge with a stub machine, and component tests of the tuner with a stub machine. Foldkit's own lint rules can be run over that one folder, and found two real mistakes when they were.
+
+**Foldkit's Vite plugin, settled.** Not needed for a machine with no view. For development only, a 22-line wrapper that limits it to the machines' folder keeps Svelte's hot reload, rewrites no module of the host, and brings Foldkit's devtools (the list of Messages and the Model, seen) and a Model that survives an edit. Never the plugin as shipped.
+
+**Three traps for whoever does it for real:**
+
+- **The container needs an `id`, in a build too.** Without one Foldkit logs a line and runs nothing, and reports it by neither a throw nor the crash hook, so the bridge cannot tell.
+- **A press that arrives early must be kept.** The server draws a button the machine is not yet behind.
+- **After parity there is little left to share with OK Tuner.** The machine is Stem Shovel's behaviour on Stem Shovel's own modules. What is reusable across the two is the bridge, not the tuner.
+
+**Still unknown:** a real device, Safari and iOS; the keyboard; what the server function weighs on Vercel; and the devtools with several machines on one page (they showed one).
+
 ### What a real embed would still need
 
-- A decision on the plugin: none, or a wrapper round it that touches only the Foldkit folder.
-- An id prefix per instance, and a plan for lists and menus wherever the element sits in a popover or a floating panel.
-- The exact height held, and the host's state reset on `dispose` and on a crash.
-- A design for whatever the original took as a live object (the tuner's `source`).
-- A home for the second code style: its own format and lint settings, and its own test setup.
-- The checks of "How it was checked", from the Story tests to a real phone.
+The second round answered most of the first list. What is left before anything ships:
+
+- A design, approved, as for any change: which feature, which form, and what the bytes buy.
+- The bridge finished as real code: its loose types inside `defineMachine` tightened, and the silent "no id" failure caught.
+- The machine's full tests, and Foldkit's lint wired into the host's own lint command for that folder.
+- The parity items that were read and not run, the keyboard, and a real phone.
+- For an element that Foldkit draws, where one is still wanted: an id prefix per instance, a plan for lists inside a popover, and the scoped plugin.
 
 ### Which features would be worth it
 
