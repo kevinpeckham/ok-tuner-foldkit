@@ -264,7 +264,7 @@ Stem Shovel would not gain new telemetry by it: it already has Sentry. It would 
 
 ### What the spike found
 
-Done on 2026-12-02 in a worktree of Stem Shovel, on a local branch that was never pushed. A check script of 54 checks passed against the dev server and against a production build, with and without Foldkit's Vite plugin. Headless Chrome only: no phone, no Safari.
+Done on 2026-12-02 in a worktree of Stem Shovel, on a local branch that was never pushed. A check script of 54 checks passed against the dev server and against a production build, with and without Foldkit's Vite plugin. On a second run of it against the dev server one check missed: Foldkit warned in the console that opening the settings menu had taken 9.1 ms to draw against its budget of 8. That check only asks for a quiet console, and the machine was busy, but it is the one number here that is about speed. Headless Chrome only: no phone, no Safari.
 
 **It works.** The pedal ran inside Stem Shovel's layout, read a 110 Hz tone as A2 exactly as the Svelte tuner beside it did, and talked to the page through Ports in both directions. About three quarters of `main.ts` and `view.ts` came across untouched, and six modules (pitch, intonation, tunings, preferences, microphone, the icon) were copied byte for byte.
 
