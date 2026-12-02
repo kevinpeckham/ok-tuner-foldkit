@@ -335,7 +335,22 @@ A second, tiny machine (a counter) on the same bridge needed three lines in its 
 
 **Still unknown:** a real device, Safari and iOS; the keyboard; what the server function weighs on Vercel; and the devtools with several machines on one page (they showed one).
 
-### What a real embed would still need
+### The pilot, built for real
+
+Kevin approved a pilot the same day, and its first phase was built in Stem Shovel on a branch: the tuner alone, behind a gate. It is the spike's second round written as real code under that project's own rules, and it changed some of the spike's numbers and found more.
+
+- **It was written from the host's tuner, not ported from OK Tuner.** Parity meant Stem Shovel's behaviour on Stem Shovel's own modules. What came across from OK Tuner was the shape: a managed resource for the input, a Subscription for the readings, a tagged union for the state.
+- **The bridge grew three things the spike lacked:** full types with no cast, an error thrown for a container with no id, and a choice of when the machine's script loads: when the browser is idle, or only on the first event. On a page where the tool is one thing among several, the second means a visitor who never touches it downloads nothing.
+- **Measured on production builds:** 103 kB more gzip on the tuner's own page. 0.4 kB more on the home page until the tuner is first pressed, then the same 103 kB. A press as early as the button exists took effect 20 ms later than the original's on the tuner's page and 129 ms later on the home page. Layout shift unchanged.
+- **Writing the tests found two defects in the original.** A `stop()` during the microphone prompt was ignored, and the microphone then opened. An emptied reference-pitch field made every string read 0.00 Hz and saved `null`. Each became a Story test and a fix. That is the pattern doing what it is for.
+- **Two costs nobody had predicted.** A page that already used Effect now shares a chunk with the machine and pays about 8 kB gzip for it. And the machine is built into the server's output too, though the server never runs it, because a dynamic import is still a module of the build.
+- **In development, Foldkit waits half a second for its Vite plugin** before every start and warns when none answers. A few lines in the host's Vite configuration answer for it.
+
+The whole of it, with the rules a host needs, is in Stem Shovel's own `docs/machines.md` and its design of 2026-12-02. It has not been on a real device.
+
+### What a spike leaves undone
+
+The spike's own list, kept for the next project. For the pilot above, most of it is done.
 
 The second round answered most of the first list. What is left before anything ships:
 
