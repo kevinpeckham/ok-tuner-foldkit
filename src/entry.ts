@@ -11,7 +11,12 @@ import './instrument'
 
 import { Cause, Effect, Layer, Option } from 'effect'
 import { Router } from 'effect/ui'
-import { BrowserHost, BrowserRouter } from 'effect/ui/html'
+import {
+  BrowserHost,
+  BrowserRouter,
+  type Html,
+  HtmlHydrate,
+} from 'effect/ui/html'
 
 import { startAnalytics, startSpeedInsights } from './analytics'
 import * as Crash from './crash'
@@ -26,13 +31,22 @@ startSpeedInsights(window.location.hostname)
 
 const container = document.getElementById('root')
 
+// The state the server put in the page beside the HTML it drew:
+// `<script type="application/json" id="state">`. It is data, not a script,
+// so the Content Security Policy's `script-src 'self'` has nothing to say
+// about it.
+const stateElement = document.getElementById('state')
+
 if (container !== null) {
-  const Main = BrowserHost.mount(App, Router.props(AppRoute), container, {
-    // The root's fallback is the crash screen. There is no separate report
-    // hook, so the report is made here, before the screen is drawn. The
-    // failed instance has already been closed by the runtime, which is what
-    // releases the microphone.
-    fallback: (failure, h) => {
+  const options = {
+    // The root's fallback is the crash screen, for a failure of the root
+    // itself. (A failed tuner is the root's business: see `FailedTuner` in
+    // src/main.ts.) There is no separate report hook, so the report is made
+    // here, before the screen is drawn.
+    fallback: (
+      failure: { readonly cause: Cause.Cause<unknown> },
+      h: Html.H<never>,
+    ) => {
       reportCrash({
         error: toError(Cause.squash(failure.cause)),
         model: undefined,
@@ -41,7 +55,32 @@ if (container !== null) {
       document.title = Crash.CRASH_TITLE
       return Crash.view(h)
     },
-  }).pipe(
+  }
+
+  // A prerendered page is hydrated: each instance adopts the server's Model
+  // and DOM nodes. A page with no state (there is none today) is mounted,
+  // into an emptied container: `mount` adds to what a container holds, so
+  // mounting over a prerendered page would draw the page twice.
+  const Mounted =
+    stateElement === null
+      ? Layer.suspend(() => {
+          container.replaceChildren()
+          return BrowserHost.mount(
+            App,
+            Router.props(AppRoute),
+            container,
+            options,
+          )
+        })
+      : HtmlHydrate.hydrate(
+          App,
+          Router.props(AppRoute),
+          container,
+          JSON.parse(stateElement.textContent ?? '{}'),
+          options,
+        )
+
+  const Main = Mounted.pipe(
     Layer.provide(
       // The app moves focus to the new page's heading itself, as it always
       // has, so the Router's own focus reset and its spoken page title are

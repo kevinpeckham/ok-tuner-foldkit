@@ -34,6 +34,7 @@
 
 // `defineConfig` returns the object it is given. It is there for the types:
 // the editor can complete and check the options.
+import { plugin as effectUiServer } from 'effect/ui/html/HtmlServerVite'
 import { defineConfig } from 'vite'
 
 import { sentryVitePlugin } from '@sentry/vite-plugin'
@@ -88,6 +89,13 @@ export default defineConfig({
     // Foldkit: the view gives class names as plain strings
     // (`h.Class('...')`).
     tailwindcss(),
+    // Effect UI's server rendering: in `vite dev` every page request is
+    // rendered by `src/entry.server.ts`, and `vite build` writes each
+    // `prerender` path as an HTML file into the client's output folder.
+    effectUiServer({
+      entry: '/src/entry.server.ts',
+      origin: 'https://www.oktuner.com',
+    }),
     // Sentry's Vite plugin. On a build where it is enabled it uploads the
     // source maps to Sentry and writes a release name into the bundle, which
     // the SDK in `src/sentry.ts` picks up.
@@ -130,6 +138,7 @@ export default defineConfig({
       })),
   ],
   build: {
+    outDir: 'dist/client',
     // Where the built files go is left to Vite's defaults, and one of them
     // is relied on elsewhere: the script and the stylesheet are written to
     // `assets/` (`build.assetsDir`) with a hash of their contents in the
