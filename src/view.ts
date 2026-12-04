@@ -102,6 +102,13 @@ const A4_INPUT_ID = 'a4-input'
 // (public/manifest.webmanifest), and src/site.test.ts holds it to this one.
 export const TUNER_TEXT =
   'OK Tuner is a free chromatic instrument tuner that works in the browser. Designed for guitar, bass, ukulele and other stringed instruments.'
+
+// The words on the control that puts the site on a phone's home screen,
+// and the name of the note it opens on an iPhone. They are Apple's own
+// words for the item in its Share menu, and Chrome on Android uses nearly
+// the same ("Add to Home screen").
+const ADD_TO_HOME_SCREEN = 'Add to Home Screen'
+
 // The steps on an iPhone or iPad, kept as data like the how-to page's
 // tips. No page can start this there, in any browser, so the person does
 // it by hand (the design, "What the sources say").
