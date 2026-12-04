@@ -135,44 +135,52 @@ const GROUPS: ReadonlyArray<Group> = [
 // VIEW
 
 const itemView = <M>(h: Html.H<M>, item: Item) =>
-  h.li.class('rounded-md border border-white/20 p-3 bg-blue-300/5').children(
-    h.a
-      .attr('href', item.url)
-      .class(
-        'rounded-sm font-[500] opacity-95 underline-offset-4 underline hover:opacity-100 hover:text-accent focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-white',
-      )
-      .children(item.name),
-    h.p.class('mt-3 opacity-90').children(item.what),
-  )
+  h.li
+    .class('rounded-md border border-white/20 p-3 bg-blue-300/5')
+    .children(
+      h.a
+        .attr('href', item.url)
+        .class(
+          'rounded-sm font-[500] opacity-95 underline-offset-4 underline hover:opacity-100 hover:text-accent focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-white',
+        )
+        .children(item.name),
+      h.p.class('mt-3 opacity-90').children(item.what),
+    )
 
 const groupView = <M>(h: Html.H<M>, group: Group) =>
-  h.section.class('mt-12').children(
-    h.h2.class('font-semibold text-accent').children(group.title),
-    h.p.class('mt-1 max-w-prose opacity-90').children(group.blurb),
-    h.ul.class('mt-3 grid gap-4 sm:grid-cols-2').children(
-      Array.map(group.items, item => itemView(h, item)),
-    ),
-  )
+  h.section
+    .class('mt-12')
+    .children(
+      h.h2.class('font-semibold text-accent').children(group.title),
+      h.p.class('mt-1 max-w-prose opacity-90').children(group.blurb),
+      h.ul
+        .class('mt-3 grid gap-4 sm:grid-cols-2')
+        .children(Array.map(group.items, item => itemView(h, item))),
+    )
 
 export const view = <M>(h: Html.H<M>) =>
   h.div(
     pageHeading(h)
       .class('mt-8 font-semibold text-[20px] outline-none lg:text-[22px]')
       .children('Built with'),
-    h.p.class('mt-3 leading-relaxed max-w-prose opacity-90').children(
-      'OK Tuner is open source and made mostly of other open-source work. This is the list, for the curious and for anyone who wants to run their own copy. The code is on ',
-      textLink(h, GITHUB_URL, 'GitHub'),
-      '.',
-    ),
+    h.p
+      .class('mt-3 leading-relaxed max-w-prose opacity-90')
+      .children(
+        'OK Tuner is open source and made mostly of other open-source work. This is the list, for the curious and for anyone who wants to run their own copy. The code is on ',
+        textLink(h, GITHUB_URL, 'GitHub'),
+        '.',
+      ),
     Array.map(GROUPS, group => groupView(h, group)),
-    h.p.class('mt-8 opacity-90').children(
-      'Built by ',
-      textLink(h, LIGHTNING_JAR_URL, 'Lightning Jar'),
-      ', a small web studio. Ported from the tuner in ',
-      textLink(h, STEM_SHOVEL_URL, 'Stem Shovel'),
-      '.',
-    ),
-    h.p.class('mt-6').children(
-      textLink(h, AppRoute.Tuner.href(), 'Back to the Tuner'),
-    ),
+    h.p
+      .class('mt-8 opacity-90')
+      .children(
+        'Built by ',
+        textLink(h, LIGHTNING_JAR_URL, 'Lightning Jar'),
+        ', a small web studio. Ported from the tuner in ',
+        textLink(h, STEM_SHOVEL_URL, 'Stem Shovel'),
+        '.',
+      ),
+    h.p
+      .class('mt-6')
+      .children(textLink(h, AppRoute.Tuner.href(), 'Back to the Tuner')),
   )

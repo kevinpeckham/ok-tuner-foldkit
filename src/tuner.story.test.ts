@@ -562,11 +562,7 @@ describe('what is spoken', () => {
   })
 
   test('a steady flat note is spoken as flat', () => {
-    const s = hearing(
-      from(listening()),
-      ANNOUNCEMENT_HOLD_READINGS,
-      a4Off(-20),
-    )
+    const s = hearing(from(listening()), ANNOUNCEMENT_HOLD_READINGS, a4Off(-20))
     expect(spokenOf(s.model)).toBe('A4, flat')
   })
 

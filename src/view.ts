@@ -23,7 +23,6 @@ import { Array, Effect, Layer, Option } from 'effect'
 import { Component, Mount } from 'effect/ui'
 import { Html } from 'effect/ui/html'
 import { Popover, Select } from 'effect/ui/kit'
-import { BrowserKeyValueStore } from '@effect/platform-browser'
 
 import * as Icon from './icon'
 import { type InstallOffer } from './install'
@@ -35,7 +34,7 @@ import {
   intonationWord,
   wholeCents,
 } from './intonation'
-import { Microphone, failureSentence } from './microphone'
+import { failureSentence } from './microphone'
 import { LINK_CLASS, textLink, tokens } from './page/link'
 import {
   type Note,
@@ -103,14 +102,6 @@ const A4_INPUT_ID = 'a4-input'
 // (public/manifest.webmanifest), and src/site.test.ts holds it to this one.
 export const TUNER_TEXT =
   'OK Tuner is a free chromatic instrument tuner that works in the browser. Designed for guitar, bass, ukulele and other stringed instruments.'
-
-// The words on the control that puts the site on a phone's home screen,
-// and the name of the note it opens on an iPhone. They are Apple's own
-// words for the item in its Share menu, and Chrome on Android uses nearly
-// the same ("Add to Home screen").
-const ADD_TO_HOME_SCREEN = 'Add to Home Screen'
-// The id of the note's heading, which the note is named by.
-const INSTALL_NOTE_TITLE_ID = 'install-note-title'
 // The steps on an iPhone or iPad, kept as data like the how-to page's
 // tips. No page can start this there, in any browser, so the person does
 // it by hand (the design, "What the sources say").
@@ -383,8 +374,8 @@ export const AttachA4SelectOnFocus = Mount.make(
 
 // THE TUNER, FOR THE BROWSER
 
-// The component a test uses: it still requires its three Commands and the
-// `Microphone` service, so a test provides fakes.
+// The component a test of the tuner alone uses: it still requires its three
+// Commands and the `Microphone` service, so the test provides them.
 export const TunerNoDeps = Html.component(TunerLogic).make({
   view: (h, model) => {
     const display = toDisplay(model)
@@ -449,16 +440,18 @@ export const TunerNoDeps = Html.component(TunerLogic).make({
 // component's own `h` (which also carries `props`) is assignable to it.
 type TunerH = Html.H<TunerMessage>
 
-// The tuner the app uses: its own domain Layers are provided here, so the
-// root and the entry module know nothing of storage or of the microphone.
+// The tuner the app uses: its Commands' Layers are provided here, so the
+// root knows nothing of them. What is left to require is the platform: a
+// `KeyValueStore` for the preferences and the `Microphone`. The entry modules
+// provide those (`src/platform.ts`): the browser's, the build's stand-ins,
+// or a test's fakes.
 export const Tuner = TunerNoDeps.pipe(
   Component.provide(
     Layer.mergeAll(
       LoadPreferences.layer,
       SavePreferences.layer,
       ReportProblem.layer,
-      Microphone.layer,
-    ).pipe(Layer.provide(BrowserKeyValueStore.layerLocalStorage)),
+    ),
   ),
 )
 
@@ -524,33 +517,37 @@ const installNoteView = (h: TunerH, model: TunerModel) =>
             ),
           })
           .children(ADD_TO_HOME_SCREEN),
-        popover.portal(h.div)?.children(
-          popover.backdrop(h.div.class('fixed inset-0 z-10')),
-          popover.positioner(h.div.class('z-20')).children(
+        popover
+          .portal(h.div)
+          ?.children(
+            popover.backdrop(h.div.class('fixed inset-0 z-10')),
             popover
-              .popup(
-                h.div.class(
-                  'w-72 max-w-[calc(100vw-2rem)] rounded-md bg-oxford px-4 pt-3 pb-4 text-[14px] leading-snug text-blue-100/90 shadow-lg shadow-oxford-950',
-                ),
-              )
+              .positioner(h.div.class('z-20'))
               .children(
                 popover
-                  .title(h.h2.class('font-semibold'))
-                  .children(ADD_TO_HOME_SCREEN),
-                h.ol
-                  .class('mt-2 list-decimal space-y-1 pl-5')
-                  .children(Array.map(INSTALL_STEPS, step => h.li(step))),
-                h.p.class('mt-3').children(INSTALL_FALLBACK),
-                popover
-                  .close(
-                    h.button.class(
-                      'mt-3 cursor-pointer rounded-md border border-blue-100/20 bg-blue-300/5 px-3 py-1 hover:bg-blue-300/15',
+                  .popup(
+                    h.div.class(
+                      'w-72 max-w-[calc(100vw-2rem)] rounded-md bg-oxford px-4 pt-3 pb-4 text-[14px] leading-snug text-blue-100/90 shadow-lg shadow-oxford-950',
                     ),
                   )
-                  .children('Close'),
+                  .children(
+                    popover
+                      .title(h.h2.class('font-semibold'))
+                      .children(ADD_TO_HOME_SCREEN),
+                    h.ol
+                      .class('mt-2 list-decimal space-y-1 pl-5')
+                      .children(Array.map(INSTALL_STEPS, step => h.li(step))),
+                    h.p.class('mt-3').children(INSTALL_FALLBACK),
+                    popover
+                      .close(
+                        h.button.class(
+                          'mt-3 cursor-pointer rounded-md border border-blue-100/20 bg-blue-300/5 px-3 py-1 hover:bg-blue-300/15',
+                        ),
+                      )
+                      .children('Close'),
+                  ),
               ),
           ),
-        ),
       ),
   })
 
@@ -846,18 +843,23 @@ const tuningPickerView = (
               ),
           )
           .children(
-            h.span.class('flex w-full items-center gap-2').children(
-              h.span
-                .class('sr-only')
-                .children(h.span.id(TUNING_NAME_ID).children(TUNING_NAME), ': '),
-              h.span
-                .class('min-w-0 grow min-[360px]:truncate')
-                .children(tuning.label),
-              Icon.caretDown(
-                h,
-                `h-3 w-3 shrink-0 ${areControlsDisabled(display) ? 'opacity-30' : 'opacity-70'}`,
+            h.span
+              .class('flex w-full items-center gap-2')
+              .children(
+                h.span
+                  .class('sr-only')
+                  .children(
+                    h.span.id(TUNING_NAME_ID).children(TUNING_NAME),
+                    ': ',
+                  ),
+                h.span
+                  .class('min-w-0 grow min-[360px]:truncate')
+                  .children(tuning.label),
+                Icon.caretDown(
+                  h,
+                  `h-3 w-3 shrink-0 ${areControlsDisabled(display) ? 'opacity-30' : 'opacity-70'}`,
+                ),
               ),
-            ),
           ),
         select.backdrop(h.div.class(POPOVER_RESET, 'fixed inset-0 z-10')),
         select.positioner(h.div.class(POPOVER_RESET, 'z-20')).children(
@@ -925,20 +927,24 @@ const settingsMenuView = (h: TunerH, model: TunerModel, display: Display) =>
             disabled: areControlsDisabled(display),
           })
           .children(Icon.dotsThreeVertical(h, 'h-4 w-4')),
-        popover.portal(h.div)?.children(
-          popover.backdrop(h.div.class('fixed inset-0 z-10')),
-          popover.positioner(h.div.class('z-20')).children(
+        popover
+          .portal(h.div)
+          ?.children(
+            popover.backdrop(h.div.class('fixed inset-0 z-10')),
             popover
-              .popup(
-                h.div
-                  .attr('aria-label', SETTINGS_NAME)
-                  .class(
-                    'w-56 rounded-md bg-oxford px-4 pt-3 pb-4 text-blue-100/90 shadow-lg shadow-oxford-950',
-                  ),
-              )
-              .children(a4FieldView(h, model)),
+              .positioner(h.div.class('z-20'))
+              .children(
+                popover
+                  .popup(
+                    h.div
+                      .attr('aria-label', SETTINGS_NAME)
+                      .class(
+                        'w-56 rounded-md bg-oxford px-4 pt-3 pb-4 text-blue-100/90 shadow-lg shadow-oxford-950',
+                      ),
+                  )
+                  .children(a4FieldView(h, model)),
+              ),
           ),
-        ),
       ),
   })
 

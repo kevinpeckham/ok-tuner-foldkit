@@ -27,14 +27,11 @@
 // returns a Promise of its result. `Option` is Effect's type for a value
 // that may be missing: `Option.some(value)` or `Option.none()`.
 import { Effect, Option, Predicate } from 'effect'
-import { modifyFields } from 'foldkit/struct'
-import { fromString } from 'foldkit/url'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 
 import * as Sentry from '@sentry/browser'
 
 import { SILENT_ANNOUNCER } from './intonation'
-import { Message, ReportProblem, TunerState, init } from './main'
 import {
   DETAIL_LIMIT,
   SENTRY_DSN,
@@ -45,6 +42,7 @@ import {
   reportsFrom,
   sentryOptions,
 } from './sentry'
+import { ReportProblem, TunerMessage, TunerState } from './tuner'
 
 // TRANSPORT
 
@@ -435,23 +433,28 @@ describe('reportCrash', () => {
     const { events } = startRecording()
     const reading = Option.some({ frequency: 110, clarity: 0.95 })
     // `init` takes the address the app is opened at.
-    const url = Option.getOrThrow(fromString('http://localhost/'))
-    const model = modifyFields(init(url).model, {
-      tuner: () =>
-        TunerState.Listening({
-          level: 0.5,
-          maybeReading: reading,
-          needleCents: 3,
-          quietTicks: 0,
-          announcer: SILENT_ANNOUNCER,
-        }),
-    })
-
+    const model = {
+      tuningId: 'standard',
+      tuner: TunerState.Listening({
+        level: 0.5,
+        maybeReading: reading,
+        needleCents: 3,
+        quietTicks: 0,
+        announcer: SILENT_ANNOUNCER,
+      }),
+    }
     reportCrash({
       error: new Error('boom'),
       model,
       message: Option.some(
-        Message.MeasuredInput({ level: 0.25, maybePitch: reading }),
+        // A second Option, not `reading` again: Sentry writes an object it
+        // meets twice in one report as "[Circular ~]", and a
+        // `UiSchema.TaggedEnum` constructor keeps the object it is given
+        // (Foldkit's made a copy).
+        TunerMessage.MeasuredInput({
+          level: 0.25,
+          maybePitch: Option.some({ frequency: 110, clarity: 0.95 }),
+        }),
       ),
     })
     await Sentry.flush()
@@ -579,13 +582,21 @@ describe('reportMicrophoneProblem', () => {
 describe('ReportProblem', () => {
   const problem = { name: 'AbortError', detail: 'The device is busy' }
 
+  // The Command's body, through its own Layer. In the port the Command is
+  // silent (it has no `success` Schema), so what is held is that it ends.
+  const runReportProblem = () =>
+    Effect.runPromise(
+      ReportProblem.make(problem).effect.pipe(
+        Effect.provide(ReportProblem.layer),
+      ),
+    )
+
   test('sends the problem and completes', async () => {
     const { events } = startRecording()
 
-    const result = await Effect.runPromise(ReportProblem(problem).effect)
+    await runReportProblem()
     await Sentry.flush()
 
-    expect(result).toEqual(Message.CompletedReportProblem())
     expect(events).toHaveLength(1)
     expect(events[0]?.exception?.values?.[0]?.type).toBe(
       'Microphone failed: AbortError',
@@ -605,10 +616,9 @@ describe('ReportProblem', () => {
     const send = vi.fn(() => Promise.reject(new Error('blocked')))
     initSentry({ enabled: true, transport: unreachableTransport(send) })
 
-    const result = await Effect.runPromise(ReportProblem(problem).effect)
+    await runReportProblem()
     await Sentry.flush()
 
-    expect(result).toEqual(Message.CompletedReportProblem())
     expect(send).toHaveBeenCalledTimes(1)
   })
 
@@ -635,8 +645,6 @@ describe('ReportProblem', () => {
     )
 
     expect(() => reportMicrophoneProblem(problem)).toThrow('the SDK broke')
-    const result = await Effect.runPromise(ReportProblem(problem).effect)
-
-    expect(result).toEqual(Message.CompletedReportProblem())
+    await runReportProblem()
   })
 })

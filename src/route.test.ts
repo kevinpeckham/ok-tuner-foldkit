@@ -1,82 +1,75 @@
-// route.test.ts: the tests for src/route.ts.
-//
-// Routing has two directions, and both are pinned here. A router turns a
-// route into a path, for links: `howToRouter()` gives `'/how-to'`. And
-// `urlToAppRoute` turns an address into a route, at start-up and whenever
-// the address changes. Nothing here needs a browser: a `Url` is plain data,
-// built from a string with `fromString`.
+// route.test.ts: the routes, parsed and printed. (Effect UI spike port.)
 import { Option } from 'effect'
-import { fromString } from 'foldkit/url'
 import { describe, expect, test } from 'vitest'
 
-import {
-  AppRoute,
-  builtWithRouter,
-  howToRouter,
-  privacyRouter,
-  tunerRouter,
-  urlToAppRoute,
-} from './route'
+import { AppRoute, hrefToAppRoute, pathToAppRoute } from './route'
 
-// `fromString` returns an Option, because a string may not be an address at
-// all. Every string in this file is one, so the helper unwraps it and throws
-// with a message that names the string if it ever is not.
-const urlOf = (raw: string) =>
+const routeOf = (raw: string): AppRoute =>
   Option.getOrThrowWith(
-    fromString(raw),
+    hrefToAppRoute(raw),
     () => new Error(`Not an address: ${raw}`),
   )
 
-describe('the routers', () => {
-  // A router called with no arguments builds its path. Links are written
-  // with these, so a path is spelled in one place only.
-  test('build the path of each page', () => {
-    expect(tunerRouter()).toBe('/')
-    expect(howToRouter()).toBe('/how-to')
-    expect(builtWithRouter()).toBe('/built-with')
-    expect(privacyRouter()).toBe('/privacy')
+describe('the routes', () => {
+  test('print the path of each page', () => {
+    expect(AppRoute.Tuner.href()).toBe('/')
+    expect(AppRoute.HowTo.href()).toBe('/how-to')
+    expect(AppRoute.BuiltWith.href()).toBe('/built-with')
+    expect(AppRoute.Privacy.href()).toBe('/privacy')
   })
 })
 
-describe('urlToAppRoute', () => {
-  // The second row has no path at all: the bare domain is the tuner too.
+describe('hrefToAppRoute', () => {
   test.each(['http://localhost/', 'https://www.oktuner.com'])(
     '%s is the tuner',
     raw => {
-      expect(urlToAppRoute(urlOf(raw))).toStrictEqual(AppRoute.Tuner())
+      expect(routeOf(raw)).toStrictEqual(AppRoute.Tuner())
     },
   )
 
-  // A trailing slash, a query string and a fragment do not change the page.
   test.each([
     'http://localhost/how-to',
     'http://localhost/how-to/',
     'http://localhost/how-to?x=1#y',
   ])('%s is the how-to page', raw => {
-    expect(urlToAppRoute(urlOf(raw))).toStrictEqual(AppRoute.HowTo())
+    expect(routeOf(raw)).toStrictEqual(AppRoute.HowTo())
   })
 
   test.each(['http://localhost/built-with', 'http://localhost/built-with/'])(
     '%s is the built-with page',
     raw => {
-      expect(urlToAppRoute(urlOf(raw))).toStrictEqual(AppRoute.BuiltWith())
+      expect(routeOf(raw)).toStrictEqual(AppRoute.BuiltWith())
     },
   )
 
   test('http://localhost/privacy is the privacy page', () => {
-    expect(urlToAppRoute(urlOf('http://localhost/privacy'))).toStrictEqual(
+    expect(routeOf('http://localhost/privacy')).toStrictEqual(
       AppRoute.Privacy(),
     )
   })
 
-  // Anything else is NotFound, which carries the path so the page can say
-  // what was asked for. A longer path is not the how-to page, and neither is
-  // the same word in capitals.
+  // The catch-all keeps what it matched under `*`, without the leading
+  // slash. Foldkit's `NotFound` kept `path`, with it.
   test.each([
-    ['http://localhost/nope', '/nope'],
-    ['http://localhost/how-to/extra', '/how-to/extra'],
-    ['http://localhost/How-To', '/How-To'],
-  ])('%s is not found', (raw, path) => {
-    expect(urlToAppRoute(urlOf(raw))).toStrictEqual(AppRoute.NotFound({ path }))
+    ['http://localhost/nope', 'nope'],
+    ['http://localhost/how-to/extra', 'how-to/extra'],
+    ['http://localhost/How-To', 'How-To'],
+  ])('%s is not found', (raw, rest) => {
+    expect(routeOf(raw)).toStrictEqual(
+      AppRoute.NotFound({ params: { '*': rest } }),
+    )
+  })
+
+  test('something that is not an address is no route', () => {
+    expect(hrefToAppRoute('not an address')).toEqual(Option.none())
+  })
+
+  // A trailing slash is the same page, and the Router then redirects to the
+  // address without it: `resolve` says so.
+  test('a trailing slash is the same page, to be redirected', () => {
+    expect(pathToAppRoute('/how-to/')).toStrictEqual(AppRoute.HowTo())
+    expect(
+      Option.map(AppRoute.resolve('/how-to/'), resolved => resolved.redirected),
+    ).toEqual(Option.some(true))
   })
 })

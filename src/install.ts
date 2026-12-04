@@ -472,8 +472,7 @@ const windowEvents = (
         window.addEventListener(type, listener)
         return listener
       }),
-      listener =>
-        Effect.sync(() => window.removeEventListener(type, listener)),
+      listener => Effect.sync(() => window.removeEventListener(type, listener)),
     ),
   )
 

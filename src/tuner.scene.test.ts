@@ -17,7 +17,7 @@
 import { Option } from 'effect'
 import { Component } from 'effect/ui'
 import { HtmlLocator, HtmlScene } from 'effect/ui/html/testing'
-import { Popover, Select } from 'effect/ui/kit'
+import { Popover, PopoverEvents, Select, SelectEvents } from 'effect/ui/kit'
 import { Locator, Story } from 'effect/ui/testing'
 import { describe, expect, test } from 'vitest'
 
@@ -38,7 +38,9 @@ import {
 } from './tuner'
 import { AttachA4SelectOnFocus, TunerNoDeps } from './view'
 
-const nothingOffered = { installOffer: InstallOffer.Unavailable() }
+const nothingOffered: { readonly installOffer: InstallOffer } = {
+  installOffer: InstallOffer.Unavailable(),
+}
 
 const fresh = (props = nothingOffered) => HtmlScene.start(TunerNoDeps, props)
 
@@ -198,13 +200,16 @@ describe('power', () => {
       MicrophoneFailure.Unexpected({ name: 'AbortError', detail: '  ' }),
       'The microphone could not be opened.',
     ],
-  ])('a %s microphone shows its sentence as an alert', (_name, failure, sentence) => {
-    from(failed(failure))
-      .expect(alert)
-      .toHaveText(sentence)
-      .expect(alert)
-      .toHaveCount(1)
-  })
+  ])(
+    'a %s microphone shows its sentence as an alert',
+    (_name, failure, sentence) => {
+      from(failed(failure))
+        .expect(alert)
+        .toHaveText(sentence)
+        .expect(alert)
+        .toHaveCount(1)
+    },
+  )
 
   test('a failure is drawn in the failure colour', () => {
     from(failed(MicrophoneFailure.Refused()))
@@ -265,13 +270,16 @@ describe('screen', () => {
   test.each([
     ['flat', 108, -31.8, /108\.0 Hz · -32 cents · flat/],
     ['sharp', 112, 31.2, /112\.0 Hz · \+31 cents · sharp/],
-  ])('a %s A2 says so, in the other colour', (_name, frequency, needle, line) => {
-    from(hearing(frequency, needle))
-      .expect(screen)
-      .toHaveText(line)
-      .expect(Locator.attr('data-needle-marker'))
-      .toHaveAttribute('class', /\bbg-maximum-yellow\b/)
-  })
+  ])(
+    'a %s A2 says so, in the other colour',
+    (_name, frequency, needle, line) => {
+      from(hearing(frequency, needle))
+        .expect(screen)
+        .toHaveText(line)
+        .expect(Locator.attr('data-needle-marker'))
+        .toHaveAttribute('class', /\bbg-maximum-yellow\b/)
+    },
+  )
 
   test('the needle sits where the cents say, and stops at the ends', () => {
     from(hearing(110, 25))
@@ -449,7 +457,7 @@ describe('controls', () => {
     const s = from(offModel).childEmit(
       Select,
       'tuning',
-      Select.events.RequestedOpen({ reason: 'trigger-press' }),
+      SelectEvents.RequestedOpen({ reason: 'trigger-press' }),
     )
     s.expect(picker).toHaveAttribute('aria-expanded', 'true')
   })
@@ -459,7 +467,7 @@ describe('controls', () => {
       .childEmit(
         Select,
         'tuning',
-        Select.events.Picked({ value: 'bass', reason: 'item-press' }),
+        SelectEvents.Picked({ value: 'bass', reason: 'item-press' }),
       )
       .expectExact(SavePreferences.make({ tuningId: 'bass', a4: 440 }))
       .resolve(SavePreferences, Component.noop)
@@ -497,15 +505,15 @@ describe('controls', () => {
     const s = from({ ...offModel, isSettingsOpen: true, a4Input: '39' })
       .expectMount(AttachA4SelectOnFocus())
       .childEmit(
-      Popover,
-      'settings',
-      Popover.events.RequestedClose({ reason: 'escape-key' }),
-    )
+        Popover,
+        'settings',
+        PopoverEvents.RequestedClose({ reason: 'escape-key' }),
+      )
     s.expect(HtmlLocator.label('A4 (Hz)')).toBeAbsent()
     s.childEmit(
       Popover,
       'settings',
-      Popover.events.RequestedOpen({ reason: 'trigger-press' }),
+      PopoverEvents.RequestedOpen({ reason: 'trigger-press', triggerId: null }),
     )
       .expect(HtmlLocator.label('A4 (Hz)'))
       .toHaveValue('440')
@@ -516,7 +524,10 @@ describe('controls', () => {
       .childEmit(
         Popover,
         'settings',
-        Popover.events.RequestedOpen({ reason: 'trigger-press' }),
+        PopoverEvents.RequestedOpen({
+          reason: 'trigger-press',
+          triggerId: null,
+        }),
       )
       .expectMount(AttachA4SelectOnFocus())
       .type(HtmlLocator.label('A4 (Hz)'), '442')
@@ -564,11 +575,13 @@ describe('add to home screen', () => {
     s.childEmit(
       Popover,
       'install-note',
-      Popover.events.RequestedOpen({ reason: 'trigger-press' }),
+      PopoverEvents.RequestedOpen({ reason: 'trigger-press', triggerId: null }),
     )
       .expect(HtmlLocator.role('dialog', { name: 'Add to Home Screen' }))
       .toExist()
-      .expect(Locator.tag('li').pipe(Locator.inside(HtmlLocator.role('dialog'))))
+      .expect(
+        Locator.tag('li').pipe(Locator.inside(HtmlLocator.role('dialog'))),
+      )
       .toHaveCount(3)
       .expect(HtmlLocator.role('button', { name: 'Close' }))
       .toExist()

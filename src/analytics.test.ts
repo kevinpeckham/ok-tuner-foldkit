@@ -19,7 +19,7 @@ import {
   startAnalytics,
   startSpeedInsights,
 } from './analytics'
-import { pagePaths } from './entry.server'
+import { pagePaths } from './pages'
 
 vi.mock('@vercel/analytics', () => ({ inject: vi.fn() }))
 vi.mock('@vercel/speed-insights', () => ({ injectSpeedInsights: vi.fn() }))

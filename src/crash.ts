@@ -74,11 +74,13 @@ export const panel = <M>(h: Html.H<M>) =>
   )
 
 export const view = (h: Html.H<never>) =>
-  h.div.class(...tokens(PAGE_CLASS)).children(
-    h.header
-      .class('mb-6 pt-8 lg:pt-12')
-      .children(Header.brandLink(h).attr('target', TOP)),
-    h.main
-      .class(MAIN_CLASS)
-      .children(h.div.class(COLUMN_CLASS).children(panel(h))),
-  )
+  h.div
+    .class(...tokens(PAGE_CLASS))
+    .children(
+      h.header
+        .class('mb-6 pt-8 lg:pt-12')
+        .children(Header.brandLink(h).attr('target', TOP)),
+      h.main
+        .class(MAIN_CLASS)
+        .children(h.div.class(COLUMN_CLASS).children(panel(h))),
+    )

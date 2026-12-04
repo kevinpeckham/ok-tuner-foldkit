@@ -51,21 +51,27 @@ const HOW_TO_TIPS: ReadonlyArray<string> = [
 
 export const view = <M>(h: Html.H<M>) =>
   h.div(
-    h.section.class('leading-relaxed max-w-prose').children(
-      pageHeading(h)
-        .class('font-semibold text-[24px] outline-none')
-        .children('How to Use the Tuner'),
-      h.p.class('mt-3 opacity-90').children(
-        'You can choose your tuning and reference pitch first. Then press On / Off to switch the tuner on. The first time, your browser asks to use the microphone. Play a single string or note. The nearest note shows large, the needle reads how many cents sharp or flat it is (green within five), and the string of your tuning it is closest to lights up. Nothing is recorded.',
+    h.section
+      .class('leading-relaxed max-w-prose')
+      .children(
+        pageHeading(h)
+          .class('font-semibold text-[24px] outline-none')
+          .children('How to Use the Tuner'),
+        h.p
+          .class('mt-3 opacity-90')
+          .children(
+            'You can choose your tuning and reference pitch first. Then press On / Off to switch the tuner on. The first time, your browser asks to use the microphone. Play a single string or note. The nearest note shows large, the needle reads how many cents sharp or flat it is (green within five), and the string of your tuning it is closest to lights up. Nothing is recorded.',
+          ),
+        h.div
+          .class('border px-4 mt-5 pt-4 pb-5 rounded-sm')
+          .children(
+            h.h2.class('font-semibold text-[18px]').children('Quick Tips'),
+            h.ul
+              .class('mt-3 list-disc space-y-2 pl-5 opacity-90')
+              .children(Array.map(HOW_TO_TIPS, tip => h.li(tip))),
+          ),
       ),
-      h.div.class('border px-4 mt-5 pt-4 pb-5 rounded-sm').children(
-        h.h2.class('font-semibold text-[18px]').children('Quick Tips'),
-        h.ul.class('mt-3 list-disc space-y-2 pl-5 opacity-90').children(
-          Array.map(HOW_TO_TIPS, tip => h.li(tip)),
-        ),
-      ),
-    ),
-    h.p.class('mt-6').children(
-      textLink(h, AppRoute.Tuner.href(), 'Back to the Tuner'),
-    ),
+    h.p
+      .class('mt-6')
+      .children(textLink(h, AppRoute.Tuner.href(), 'Back to the Tuner')),
   )

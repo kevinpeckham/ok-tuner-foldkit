@@ -16,16 +16,11 @@
 // stand-in names, and the stand-ins are added to the list of files. The
 // build runs the same check on the real names and fails if it does not
 // hold.
-import { Effect } from 'effect'
 import { describe, expect, test } from 'vitest'
 
 import manifestText from '../../public/manifest.webmanifest?raw'
-import {
-  NOT_FOUND_PATH,
-  pagePaths,
-  renderApplication,
-  renderDocument,
-} from '../entry.server'
+import { NOT_FOUND_PATH, pagePaths } from '../pages'
+import { documentAt as renderedDocumentAt } from '../render.testing'
 import {
   CACHE_PREFIX,
   NEVER_KEPT,
@@ -69,13 +64,8 @@ const builtFiles: ReadonlyArray<string> = [
 
 const kept = keptOf(builtFiles)
 
-const documentAt = async (path: string): Promise<string> =>
-  renderDocument(
-    await Effect.runPromise(
-      renderApplication(`https://www.oktuner.com${path}`, 'test-build'),
-    ),
-    { entryScript: SCRIPT, stylesheets: [STYLESHEET], modulePreloads: [] },
-  )
+const documentAt = (path: string): Promise<string> =>
+  renderedDocumentAt(path, { script: SCRIPT, stylesheet: STYLESHEET })
 
 describe('keptOf', () => {
   // A page is kept at the address a visitor types, not at its file's.

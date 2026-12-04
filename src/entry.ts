@@ -8,7 +8,6 @@
 //
 // Sentry starts first, as before: an import with a side effect.
 import './instrument'
-
 import { Cause, Effect, Layer, Option } from 'effect'
 import { Router } from 'effect/ui'
 import {
@@ -22,6 +21,7 @@ import { startAnalytics, startSpeedInsights } from './analytics'
 import * as Crash from './crash'
 import { App } from './main'
 import { startOffline } from './offline'
+import { BrowserPlatform } from './platform'
 import { AppRoute } from './route'
 import { reportCrash } from './sentry'
 import './styles.css'
@@ -88,6 +88,8 @@ if (container !== null) {
       // to where the reader was on Back.
       BrowserRouter.layer({ routes: AppRoute, focus: false, announce: false }),
     ),
+    // The store for the preferences and the microphone.
+    Layer.provide(BrowserPlatform),
   )
 
   Effect.runFork(Layer.launch(Main))

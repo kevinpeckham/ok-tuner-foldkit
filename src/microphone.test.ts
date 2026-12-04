@@ -14,16 +14,16 @@
 // file played as the microphone (FINDINGS.md, "Checking the real page in
 // headless Chrome, with and without a microphone").
 
-import { Cause, Effect, Exit, Option } from 'effect'
+import { Cause, Effect, Exit, Option, Scope } from 'effect'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 
 import {
+  Microphone,
   MicrophoneError,
   MicrophoneFailure,
   REFUSED,
   UNSUPPORTED,
   acquireMicrophone,
-  closeOpenMicrophones,
   failureSentence,
   hasEnded,
   microphoneFailure,
@@ -37,7 +37,6 @@ import {
 // microphone and never release it.
 afterEach(() => {
   vi.unstubAllGlobals()
-  closeOpenMicrophones()
 })
 
 // Effect idioms used below. `Effect.runPromise(effect)` runs an Effect and
@@ -528,110 +527,69 @@ describe('releaseMicrophone', () => {
   })
 })
 
-// What the crash hook calls. When the app crashes, Foldkit stops handling
-// Messages and releases nothing: the managed resource's `release` runs only
-// when the Model stops asking for the microphone, and the Model never
-// changes again. So `src/microphone.ts` keeps its own note of the streams
-// it has open, and `closeOpenMicrophones` stops them (FINDINGS.md, "A crash
-// releases nothing, so the app closes the microphone itself").
-//
-// The fakes are the ones used above. `openWith(stop)` really acquires a
-// microphone whose one track records being stopped.
-describe('closeOpenMicrophones', () => {
-  const openWith = (stop: () => void) =>
-    Effect.runPromise(
-      Effect.sync(() => {
-        vi.stubGlobal('navigator', {
-          mediaDevices: {
-            getUserMedia: () =>
-              Promise.resolve({ getTracks: () => [{ stop }] }),
-          },
-        })
-        vi.stubGlobal(
-          'AudioContext',
-          class {
-            state = 'running'
-            close = () => Promise.resolve()
-            createAnalyser = () => ({})
-            createMediaStreamSource = () => ({ connect: vi.fn() })
-          },
-        )
-      }).pipe(Effect.andThen(acquireMicrophone)),
-    )
+// THE SERVICE (Effect UI spike)
 
-  test('stops the tracks of a microphone that is open', async () => {
+// `closeOpenMicrophones` and its six tests are gone with the module-level set
+// of open streams: a crashed instance is closed by the runtime. What takes
+// their place is the scoped `open` of the `Microphone` service: the stream is
+// open while the Scope is, and closing the Scope stops it.
+describe('Microphone.layer', () => {
+  const stubAudio = () => {
     const stop = vi.fn()
-    await openWith(stop)
-
-    closeOpenMicrophones()
-
-    expect(stop).toHaveBeenCalledTimes(1)
-  })
-
-  // Every one of them, not only the last: the set can hold more than one
-  // stream, for the moment between a second opening and the first closing.
-  test('stops every microphone that is open', async () => {
-    const stopFirst = vi.fn()
-    const stopSecond = vi.fn()
-    await openWith(stopFirst)
-    await openWith(stopSecond)
-
-    closeOpenMicrophones()
-
-    expect(stopFirst).toHaveBeenCalledTimes(1)
-    expect(stopSecond).toHaveBeenCalledTimes(1)
-  })
-
-  // A released microphone is forgotten: its tracks were stopped once, by
-  // the release, and are not stopped again.
-  test('leaves alone a microphone that was already released', async () => {
-    const stop = vi.fn()
-    const handle = await openWith(stop)
-    await Effect.runPromise(releaseMicrophone(handle))
-    expect(stop).toHaveBeenCalledTimes(1)
-
-    closeOpenMicrophones()
-
-    expect(stop).toHaveBeenCalledTimes(1)
-  })
-
-  // The same for a start that failed after the stream opened: the failure
-  // path stopped the tracks and forgot the stream.
-  test('leaves alone a stream that a failed start already stopped', async () => {
-    const stop = vi.fn()
+    const close = vi.fn(() => Promise.resolve())
     vi.stubGlobal('navigator', {
       mediaDevices: {
-        getUserMedia: () => Promise.resolve({ getTracks: () => [{ stop }] }),
+        getUserMedia: () =>
+          Promise.resolve({
+            getTracks: () => [{ stop, readyState: 'live' }],
+          }),
       },
     })
     vi.stubGlobal(
       'AudioContext',
       class {
-        constructor() {
-          throw new Error('no audio')
-        }
+        state = 'running'
+        sampleRate = 48000
+        close = close
+        createAnalyser = () => ({ getFloatTimeDomainData: () => {} })
+        createMediaStreamSource = () => ({ connect: () => {} })
       },
     )
-    await Effect.runPromiseExit(acquireMicrophone)
-    expect(stop).toHaveBeenCalledTimes(1)
+    return { stop, close }
+  }
 
-    closeOpenMicrophones()
-
-    expect(stop).toHaveBeenCalledTimes(1)
+  test('open holds the microphone for as long as its Scope, and closing the Scope stops it', async () => {
+    const { stop, close } = stubAudio()
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const scope = yield* Scope.make()
+        const microphone = yield* Microphone
+        const open = yield* Scope.provide(microphone.open, scope)
+        expect(open.hasEnded()).toBe(false)
+        expect(open.read().level).toBe(0)
+        expect(stop).not.toHaveBeenCalled()
+        yield* Scope.close(scope, Exit.void)
+        expect(stop).toHaveBeenCalledTimes(1)
+        expect(close).toHaveBeenCalledTimes(1)
+      }).pipe(Effect.provide(Microphone.layer)),
+    )
   })
 
-  // Called twice, the second call finds nothing: a stream is stopped once.
-  test('forgets what it has closed', async () => {
-    const stop = vi.fn()
-    await openWith(stop)
-
-    closeOpenMicrophones()
-    closeOpenMicrophones()
-
-    expect(stop).toHaveBeenCalledTimes(1)
-  })
-
-  test('does nothing, and does not throw, when nothing is open', () => {
-    expect(() => closeOpenMicrophones()).not.toThrow()
+  test('a refused microphone fails the open with its kind, and holds nothing', async () => {
+    vi.stubGlobal('navigator', {
+      mediaDevices: {
+        getUserMedia: () =>
+          Promise.reject(
+            Object.assign(new Error('denied'), { name: 'NotAllowedError' }),
+          ),
+      },
+    })
+    const exit = await Effect.runPromiseExit(
+      Effect.gen(function* () {
+        const microphone = yield* Microphone
+        return yield* microphone.open
+      }).pipe(Effect.scoped, Effect.provide(Microphone.layer)),
+    )
+    expect(failureOf(exit)).toEqual(Option.some(MicrophoneFailure.Refused()))
   })
 })

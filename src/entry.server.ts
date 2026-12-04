@@ -16,23 +16,14 @@
 // component's `head`. Foldkit's `renderDocument`, `pageHead` and the escaping
 // they did by hand have no counterpart here.
 /// <reference types="effect/ui/html/HtmlServerViteDocument" />
+import { Layer } from 'effect'
 import { layerHttp } from 'effect/ui/html/HtmlServerHttp'
 import { document } from 'virtual:effect/ui/document'
 
 import { App } from './main'
+import { prerenderPaths } from './pages'
+import { ServerPlatform } from './platform'
 import { AppRoute } from './route'
-
-// Every page the site has. `src/site.test.ts` holds the sitemap to it.
-export const pagePaths: ReadonlyArray<string> = [
-  AppRoute.Tuner.href(),
-  AppRoute.HowTo.href(),
-  AppRoute.BuiltWith.href(),
-  AppRoute.Privacy.href(),
-]
-
-// An address no route has. The router answers it with the not-found page and
-// a 404, which the plugin writes to `404.html`.
-export const NOT_FOUND_PATH = '/404'
 
 // NOTE: the plugin writes `/how-to` to `how-to.html`. It would write
 // `/how-to/` to `how-to/index.html`, the layout the service worker's build
@@ -40,6 +31,8 @@ export const NOT_FOUND_PATH = '/404'
 // to the path without it, and the plugin fails the build on any answer but
 // 200 and 404. So the pages are written flat and the `build` script in
 // package.json moves each one into its folder (`scripts/pages.ts`).
-export const prerender: ReadonlyArray<string> = [...pagePaths, NOT_FOUND_PATH]
+export const prerender: ReadonlyArray<string> = prerenderPaths
 
-export default layerHttp(App, { routes: AppRoute, document })
+export default layerHttp(App, { routes: AppRoute, document }).pipe(
+  Layer.provide(ServerPlatform),
+)

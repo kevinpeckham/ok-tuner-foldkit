@@ -83,7 +83,9 @@ export class DetectInstallOffer extends Command.Service<DetectInstallOffer>()(
       return () =>
         detectInstallOffer.pipe(
           Effect.provideService(InstallPrompts, prompts),
-          Effect.map(offer => AppMessage.CompletedDetectInstallOffer({ offer })),
+          Effect.map(offer =>
+            AppMessage.CompletedDetectInstallOffer({ offer }),
+          ),
         )
     }),
   )
@@ -260,9 +262,9 @@ export const AppNoDeps = Html.component({
                   onFailure: ({ cause }) => {
                     const error = Cause.squash(cause)
                     return AppMessage.FailedTuner({
-                      reason: error instanceof Error ? error.message : `${error}`,
-                      stack:
-                        error instanceof Error ? (error.stack ?? '') : '',
+                      reason:
+                        error instanceof Error ? error.message : `${error}`,
+                      stack: error instanceof Error ? (error.stack ?? '') : '',
                     })
                   },
                   fallback: () => Crash.panel(h),
@@ -288,8 +290,6 @@ export const App = AppNoDeps.pipe(
       DetectInstallOffer.layer,
       ShowInstallPrompt.layer,
       ReportCrash.layer,
-    ).pipe(
-      Layer.provideMerge(installPromptsLayer),
-    ),
+    ).pipe(Layer.provideMerge(installPromptsLayer)),
   ),
 )

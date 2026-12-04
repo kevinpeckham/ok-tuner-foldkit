@@ -139,9 +139,9 @@ const sectionView = <M>(h: Html.H<M>, section: Section) =>
   h.section.class('mt-8').children(
     h.h2.class('font-semibold text-slate-50').children(section.title),
     Array.map(section.paragraphs, parts =>
-      h.p.class('mt-3 leading-relaxed text-slate-200').children(
-        Array.map(parts, part => partView(h, part)),
-      ),
+      h.p
+        .class('mt-3 leading-relaxed text-slate-200')
+        .children(Array.map(parts, part => partView(h, part))),
     ),
   )
 
@@ -150,11 +150,13 @@ export const view = <M>(h: Html.H<M>) =>
     pageHeading(h)
       .class('mt-8 font-semibold text-slate-50 outline-none')
       .children('Privacy'),
-    h.p.class('mt-3 leading-relaxed text-slate-200').children(
-      'OK Tuner is ad-free and open source, and it is built to know as little about you as it can. This page says what it does with data.',
-    ),
+    h.p
+      .class('mt-3 leading-relaxed text-slate-200')
+      .children(
+        'OK Tuner is ad-free and open source, and it is built to know as little about you as it can. This page says what it does with data.',
+      ),
     Array.map(SECTIONS, section => sectionView(h, section)),
-    h.p.class('mt-8').children(
-      textLink(h, AppRoute.Tuner.href(), 'Back to the Tuner'),
-    ),
+    h.p
+      .class('mt-8')
+      .children(textLink(h, AppRoute.Tuner.href(), 'Back to the Tuner')),
   )

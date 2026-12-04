@@ -400,11 +400,10 @@ const microphoneEvents = Stream.unwrap(
     return Stream.concat(
       Stream.succeed<TunerMessage>(TunerMessage.SucceededOpenMicrophone()),
       Stream.tick(READING_INTERVAL).pipe(
-        Stream.map(
-          (): TunerMessage =>
-            open.hasEnded()
-              ? TunerMessage.LostMicrophone()
-              : TunerMessage.MeasuredInput(open.read()),
+        Stream.map((): TunerMessage =>
+          open.hasEnded()
+            ? TunerMessage.LostMicrophone()
+            : TunerMessage.MeasuredInput(open.read()),
         ),
       ),
     )

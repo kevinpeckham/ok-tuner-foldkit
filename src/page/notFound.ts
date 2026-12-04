@@ -38,7 +38,7 @@ export const view = <M>(h: Html.H<M>) =>
       .class('mt-8 font-semibold text-slate-50 outline-none')
       .children('Page not found'),
     h.p.class('mt-3 text-slate-200').children(NOT_FOUND_TEXT),
-    h.p.class('mt-6').children(
-      textLink(h, AppRoute.Tuner.href(), 'Back to the Tuner'),
-    ),
+    h.p
+      .class('mt-6')
+      .children(textLink(h, AppRoute.Tuner.href(), 'Back to the Tuner')),
   )

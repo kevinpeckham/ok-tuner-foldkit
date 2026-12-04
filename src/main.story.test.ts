@@ -11,9 +11,9 @@
 //   - "leaving the tuner page switches the tuner off": the tuner is a child
 //     that unmounts with its page. Also in the Play.
 import { Head } from 'effect/ui'
+import { Component } from 'effect/ui'
 import { HtmlCommand, HtmlHead } from 'effect/ui/html'
 import { Story } from 'effect/ui/testing'
-import { Component } from 'effect/ui'
 import { describe, expect, test } from 'vitest'
 
 import { CRASH_TITLE } from './crash'
@@ -48,9 +48,9 @@ const everyOffer: ReadonlyArray<readonly [string, InstallOffer]> = [
 
 describe('init', () => {
   test('the app starts on the page its address names', () => {
-    expect(Story.start(AppNoDeps, { route: AppRoute.HowTo() }).model.route).toEqual(
-      AppRoute.HowTo(),
-    )
+    expect(
+      Story.start(AppNoDeps, { route: AppRoute.HowTo() }).model.route,
+    ).toEqual(AppRoute.HowTo())
     expect(Story.start(AppNoDeps, { route: notFound }).model.route).toEqual(
       notFound,
     )
@@ -76,16 +76,19 @@ describe('routing', () => {
     ['the how-to page to the tuner', AppRoute.HowTo(), AppRoute.Tuner()],
     ['the tuner to an unknown address', AppRoute.Tuner(), notFound],
     ['privacy to built-with', AppRoute.Privacy(), AppRoute.BuiltWith()],
-  ])('going from %s shows the page and moves focus to its heading', (_name, from, to) => {
-    const s = on(from)
-      .send(AppMessage.ChangedRoute({ route: to }))
-      .expectExact(HtmlCommand.Focus)
-    expect(s.pending[0]?.command.args).toMatchObject({
-      options: { preventScroll: true },
-    })
-    s.resolve(HtmlCommand.Focus, { found: true })
-    expect(s.model.route).toEqual(to)
-  })
+  ])(
+    'going from %s shows the page and moves focus to its heading',
+    (_name, from, to) => {
+      const s = on(from)
+        .send(AppMessage.ChangedRoute({ route: to }))
+        .expectExact(HtmlCommand.Focus)
+      expect(s.pending[0]?.command.args).toMatchObject({
+        options: { preventScroll: true },
+      })
+      s.resolve(HtmlCommand.Focus, { found: true })
+      expect(s.model.route).toEqual(to)
+    },
+  )
 
   test('an address change that stays on the page moves no focus', () => {
     const s = on(AppRoute.Tuner())
@@ -139,9 +142,12 @@ describe('the head follows the page', () => {
 
 describe('add to home screen', () => {
   describe('looking at the device', () => {
-    test.each(everyOffer)('a look that finds %s is believed', (_name, offer) => {
-      expect(on(AppRoute.Tuner(), offer).model.installOffer).toEqual(offer)
-    })
+    test.each(everyOffer)(
+      'a look that finds %s is believed',
+      (_name, offer) => {
+        expect(on(AppRoute.Tuner(), offer).model.installOffer).toEqual(offer)
+      },
+    )
 
     test('a look that claims the prompt is open is not believed', () => {
       const s = on(AppRoute.Tuner(), InstallOffer.Promptable()).send(
