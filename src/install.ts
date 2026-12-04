@@ -53,10 +53,19 @@
 // it: Effect's dependency injection), `Effect` (described work),
 // `MutableRef` (a box whose content can be replaced), `Option` (a value
 // that may be absent) and `Schema` (types that also exist at runtime).
-import { Context, Effect, Layer, MutableRef, Option, Schema } from 'effect'
-// From Foldkit: the `Dom` namespace, for one type, and `defineTaggedUnion`.
-import { type Dom } from 'foldkit'
-import { defineTaggedUnion } from 'foldkit/schema'
+import {
+  Context,
+  Effect,
+  Layer,
+  MutableRef,
+  Option,
+  Queue,
+  Schema,
+  Stream,
+} from 'effect'
+// From Effect UI: `UiSchema.TaggedEnum` in place of Foldkit's
+// `defineTaggedUnion`.
+import { UiSchema } from 'effect/ui'
 
 // WHAT CAN BE OFFERED
 
@@ -84,7 +93,7 @@ import { defineTaggedUnion } from 'foldkit/schema'
 // Whether the iPhone's note is open is not here. The note is a Popover
 // from `@foldkit/ui`, which keeps that in a Model of its own
 // (`installNote` in src/main.ts).
-export const InstallOffer = defineTaggedUnion({
+export const InstallOffer = UiSchema.TaggedEnum({
   Unavailable: {},
   Promptable: {},
   Prompting: {},
@@ -439,22 +448,57 @@ export const showInstallPrompt: Effect.Effect<
 
 // THE EVENTS
 
-// The window, as the source of the two events.
-//
-// Foldkit's event helpers (`Dom.streamFromEvent` and its relatives) check
-// the event's name against the events the target is known to fire, and
-// give the listener the right type of event. TypeScript's types for
-// `window` do not list `beforeinstallprompt`, so `window` alone would be
-// refused. `Dom.TypedEventTarget` is Foldkit's way to say what a target
-// fires: any event target can be given the annotation, and the names and
-// types in it are then what the helpers go by.
-//
-// It is a function and not a constant so that `window` is read when the
-// Subscription starts, in the browser. src/main.ts is also loaded by the
-// build, in Node, where the name does not exist. The helpers accept a
-// function for exactly this.
-/** The window, typed with the two install events. */
-export const installEvents = (): Dom.TypedEventTarget<{
-  beforeinstallprompt: InstallPromptEvent
-  appinstalled: Event
-}> => window
+// THE BROWSER'S TWO EVENTS, AS STREAMS
+
+// Effect UI's `HtmlSubscription.onWindow` knows four window events (focus,
+// blur, scroll, resize) and hands a handler a plain payload, never the event.
+// The install event has to be kept whole, so these two Streams are written by
+// hand, as a Subscription's source: the root component (src/main.ts) lists
+// them in `subscriptions`.
+
+type InstallEventName = 'beforeinstallprompt' | 'appinstalled'
+
+const windowEvents = (
+  type: InstallEventName,
+  onEvent: (event: Event) => void,
+): Stream.Stream<void> =>
+  Stream.callback<void>(queue =>
+    Effect.acquireRelease(
+      Effect.sync(() => {
+        const listener = (event: Event) => {
+          onEvent(event)
+          Queue.offerUnsafe(queue, undefined)
+        }
+        window.addEventListener(type, listener)
+        return listener
+      }),
+      listener =>
+        Effect.sync(() => window.removeEventListener(type, listener)),
+    ),
+  )
+
+const isInstallPromptEvent = (event: Event): event is InstallPromptEvent =>
+  'prompt' in event && 'userChoice' in event
+
+/**
+ * One element each time the browser offers its install prompt. The event is
+ * cancelled (so Chrome shows no banner of its own) and held in the service.
+ */
+export const installPromptOffers: Stream.Stream<void, never, InstallPrompts> =
+  Stream.unwrap(
+    Effect.gen(function* () {
+      const prompts = yield* InstallPrompts
+      return windowEvents('beforeinstallprompt', event => {
+        event.preventDefault()
+        if (isInstallPromptEvent(event)) {
+          prompts.hold(event)
+        }
+      })
+    }),
+  )
+
+/** One element when the browser reports that the app was installed. */
+export const installations: Stream.Stream<void> = windowEvents(
+  'appinstalled',
+  () => {},
+)

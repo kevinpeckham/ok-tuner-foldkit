@@ -21,34 +21,24 @@
 // would show every visitor "/404" until the script had run and corrected
 // it, and the browser would find a page that does not match its own
 // drawing. A page that is the same for every address matches exactly.
-import { type Html, type HtmlBuilder } from 'foldkit/html'
+import { type Html } from 'effect/ui/html'
 
-import { type Message } from '../main'
-import { tunerRouter } from '../route'
-import { pageHeadingAttributes, textLink } from './link'
+import { AppRoute } from '../route'
+import { pageHeading, textLink } from './link'
+
+export const NOT_FOUND_TEXT = 'There is no page at this address.'
 
 // VIEW
 
-// The page takes only the builder, like the how-to page: it shows nothing
-// that depends on the address (see the NOTE above).
-/** The page shown for an address no route matches. */
-export const view = (h: HtmlBuilder<Message>): Html =>
+// The page a visitor gets at an address the site does not have. A view
+// function of `h`: no Messages, so `Html.H<M>` for any `M`.
+export const view = <M>(h: Html.H<M>) =>
   h.div(
-    [],
-    [
-      // The heading that names this page: focus moves here when the page
-      // appears (src/page/link.ts, `pageHeadingAttributes`).
-      h.h1(
-        [
-          ...pageHeadingAttributes(h),
-          h.Class('mt-8 font-semibold text-slate-50 outline-none'),
-        ],
-        ['Page not found'],
-      ),
-      h.p(
-        [h.Class('mt-3 text-slate-200')],
-        ['There is no page at this address.'],
-      ),
-      h.p([h.Class('mt-6')], [textLink(tunerRouter(), 'Back to the Tuner', h)]),
-    ],
+    pageHeading(h)
+      .class('mt-8 font-semibold text-slate-50 outline-none')
+      .children('Page not found'),
+    h.p.class('mt-3 text-slate-200').children(NOT_FOUND_TEXT),
+    h.p.class('mt-6').children(
+      textLink(h, AppRoute.Tuner.href(), 'Back to the Tuner'),
+    ),
   )

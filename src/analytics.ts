@@ -67,19 +67,11 @@ import { Option } from 'effect'
 // Turns a string into Foldkit's `Url`, the plain record the app's router
 // reads. The Foldkit runtime builds the same record from the address bar
 // before it calls `init` or sends `ChangedUrl`.
-import { fromString } from 'foldkit/url'
 
 import { inject } from '@vercel/analytics'
 import { injectSpeedInsights } from '@vercel/speed-insights'
 
-import {
-  AppRoute,
-  builtWithRouter,
-  howToRouter,
-  privacyRouter,
-  tunerRouter,
-  urlToAppRoute,
-} from './route'
+import { AppRoute, hrefToAppRoute } from './route'
 import { environmentOf } from './sentry'
 
 // WHERE
@@ -156,14 +148,14 @@ export const NOT_FOUND_ROUTE = '/[...not-found]'
 // keep the function total.
 /** The route a measurement taken at this address is filed under. */
 export const measuredRouteOf = (href: string): string =>
-  Option.match(fromString(href), {
+  Option.match(hrefToAppRoute(href), {
     onNone: () => NOT_FOUND_ROUTE,
-    onSome: url =>
-      AppRoute.match(urlToAppRoute(url), {
-        Tuner: () => tunerRouter(),
-        HowTo: () => howToRouter(),
-        BuiltWith: () => builtWithRouter(),
-        Privacy: () => privacyRouter(),
+    onSome: route =>
+      AppRoute.match(route, {
+        Tuner: () => AppRoute.Tuner.href(),
+        HowTo: () => AppRoute.HowTo.href(),
+        BuiltWith: () => AppRoute.BuiltWith.href(),
+        Privacy: () => AppRoute.Privacy.href(),
         NotFound: () => NOT_FOUND_ROUTE,
       }),
   })

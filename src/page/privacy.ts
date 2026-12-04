@@ -21,12 +21,11 @@
 // can hold the measurements of several pages, so the sentence about
 // following a visit is given as Vercel's account, not as ours.
 import { Array } from 'effect'
-import { type Html, type HtmlBuilder } from 'foldkit/html'
+import { type Html } from 'effect/ui/html'
 
-import { type Message } from '../main'
-import { tunerRouter } from '../route'
+import { AppRoute } from '../route'
 import { GITHUB_URL } from '../site'
-import { pageHeadingAttributes, textLink } from './link'
+import { pageHeading, textLink } from './link'
 
 // A part of a paragraph: plain text, or a link. A paragraph is a list of
 // these, which is how a link sits inside a sentence while the content
@@ -133,47 +132,29 @@ const SECTIONS: ReadonlyArray<Section> = [
 
 // VIEW
 
-// One part of a paragraph. A string is returned as it is and becomes a text
-// node. A link becomes an `<a>`. The return type says a child may be
-// either.
-const partView = (part: Part, h: HtmlBuilder<Message>): Html | string =>
-  typeof part === 'string' ? part : textLink(part.url, part.label, h)
+const partView = <M>(h: Html.H<M>, part: Part) =>
+  typeof part === 'string' ? part : textLink(h, part.url, part.label)
 
-const sectionView = (section: Section, h: HtmlBuilder<Message>): Html =>
-  h.section(
-    [h.Class('mt-8')],
-    [
-      h.h2([h.Class('font-semibold text-slate-50')], [section.title]),
-      ...Array.map(section.paragraphs, parts =>
-        h.p(
-          [h.Class('mt-3 leading-relaxed text-slate-200')],
-          Array.map(parts, part => partView(part, h)),
-        ),
+const sectionView = <M>(h: Html.H<M>, section: Section) =>
+  h.section.class('mt-8').children(
+    h.h2.class('font-semibold text-slate-50').children(section.title),
+    Array.map(section.paragraphs, parts =>
+      h.p.class('mt-3 leading-relaxed text-slate-200').children(
+        Array.map(parts, part => partView(h, part)),
       ),
-    ],
+    ),
   )
 
-/** The Privacy page. */
-export const view = (h: HtmlBuilder<Message>): Html =>
-  h.div(
-    [h.Class('max-w-prose')],
-    [
-      // The heading that names this page: focus moves here when the page
-      // appears (src/page/link.ts, `pageHeadingAttributes`).
-      h.h1(
-        [
-          ...pageHeadingAttributes(h),
-          h.Class('mt-8 font-semibold text-slate-50 outline-none'),
-        ],
-        ['Privacy'],
-      ),
-      h.p(
-        [h.Class('mt-3 leading-relaxed text-slate-200')],
-        [
-          'OK Tuner is ad-free and open source, and it is built to know as little about you as it can. This page says what it does with data.',
-        ],
-      ),
-      ...Array.map(SECTIONS, section => sectionView(section, h)),
-      h.p([h.Class('mt-8')], [textLink(tunerRouter(), 'Back to the Tuner', h)]),
-    ],
+export const view = <M>(h: Html.H<M>) =>
+  h.div.class('max-w-prose').children(
+    pageHeading(h)
+      .class('mt-8 font-semibold text-slate-50 outline-none')
+      .children('Privacy'),
+    h.p.class('mt-3 leading-relaxed text-slate-200').children(
+      'OK Tuner is ad-free and open source, and it is built to know as little about you as it can. This page says what it does with data.',
+    ),
+    Array.map(SECTIONS, section => sectionView(h, section)),
+    h.p.class('mt-8').children(
+      textLink(h, AppRoute.Tuner.href(), 'Back to the Tuner'),
+    ),
   )

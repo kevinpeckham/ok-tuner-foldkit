@@ -19,13 +19,10 @@
 // Effect's `Array` module, which shadows JavaScript's global `Array` in this
 // file: `Array.map(items, f)` takes the array as its first argument.
 import { Array } from 'effect'
-import { type Html, type HtmlBuilder } from 'foldkit/html'
+import { type Html } from 'effect/ui/html'
 
-// A type-only import. This file needs the Message type for the builder, and
-// nothing from main.ts at run time.
-import { type Message } from '../main'
-import { tunerRouter } from '../route'
-import { pageHeadingAttributes, textLink } from './link'
+import { AppRoute } from '../route'
+import { pageHeading, textLink } from './link'
 
 // The tips, kept as data. `view` maps them to list items. The first names
 // the tunings in words, so it changes when `TUNINGS` in src/tuning.ts does.
@@ -52,60 +49,23 @@ const HOW_TO_TIPS: ReadonlyArray<string> = [
 
 // VIEW
 
-// The page: its heading and opening paragraph, the tips in a box, then a
-// link back to the tuner. `h.div` with no attributes is only a wrapper,
-// there so that the function returns one Html. `max-w-prose` holds the text
-// to a line length that reads comfortably, now that the page is as wide as
-// the window (src/layout.ts).
-//
-// The tips are mapped from `HOW_TO_TIPS` with Effect's `Array.map`. They are
-// not keyed: the list never changes, so there is nothing for a key to keep
-// track of.
-//
-// The first paragraph gives the order of things: the tuning and the
-// reference pitch can be chosen first, On / Off switches the tuner on, and
-// the browser then asks for the microphone. It has to stay true to the
-// ClickedPower handler in src/main.ts, the one place the tuner is started:
-// someone who presses the button gets the browser's permission prompt, and
-// should have been able to read why. Choosing a tuning or an A4 asks for
-// nothing.
-//
-// `tunerRouter()` builds the path of the tuner's page, `/`.
-/** The "How to use the tuner" page. */
-export const view = (h: HtmlBuilder<Message>): Html =>
+export const view = <M>(h: Html.H<M>) =>
   h.div(
-    [],
-    [
-      h.section(
-        [h.Class('leading-relaxed max-w-prose')],
-        [
-          // The heading that names this page: focus moves here when the
-          // page appears (src/page/link.ts, `pageHeadingAttributes`).
-          h.h1(
-            [
-              ...pageHeadingAttributes(h),
-              h.Class('font-semibold text-[24px] outline-none'),
-            ],
-            ['How to Use the Tuner'],
-          ),
-          h.p(
-            [h.Class('mt-3 opacity-90')],
-            [
-              'You can choose your tuning and reference pitch first. Then press On / Off to switch the tuner on. The first time, your browser asks to use the microphone. Play a single string or note. The nearest note shows large, the needle reads how many cents sharp or flat it is (green within five), and the string of your tuning it is closest to lights up. Nothing is recorded.',
-            ],
-          ),
-          h.div(
-            [h.Class('border px-4 mt-5 pt-4 pb-5 rounded-sm')],
-            [
-              h.h2([h.Class('font-semibold text-[18px]')], ['Quick Tips']),
-              h.ul(
-                [h.Class('mt-3 list-disc space-y-2 pl-5 opacity-90')],
-                Array.map(HOW_TO_TIPS, tip => h.li([], [tip])),
-              ),
-            ],
-          ),
-        ],
+    h.section.class('leading-relaxed max-w-prose').children(
+      pageHeading(h)
+        .class('font-semibold text-[24px] outline-none')
+        .children('How to Use the Tuner'),
+      h.p.class('mt-3 opacity-90').children(
+        'You can choose your tuning and reference pitch first. Then press On / Off to switch the tuner on. The first time, your browser asks to use the microphone. Play a single string or note. The nearest note shows large, the needle reads how many cents sharp or flat it is (green within five), and the string of your tuning it is closest to lights up. Nothing is recorded.',
       ),
-      h.p([h.Class('mt-6')], [textLink(tunerRouter(), 'Back to the Tuner', h)]),
-    ],
+      h.div.class('border px-4 mt-5 pt-4 pb-5 rounded-sm').children(
+        h.h2.class('font-semibold text-[18px]').children('Quick Tips'),
+        h.ul.class('mt-3 list-disc space-y-2 pl-5 opacity-90').children(
+          Array.map(HOW_TO_TIPS, tip => h.li(tip)),
+        ),
+      ),
+    ),
+    h.p.class('mt-6').children(
+      textLink(h, AppRoute.Tuner.href(), 'Back to the Tuner'),
+    ),
   )

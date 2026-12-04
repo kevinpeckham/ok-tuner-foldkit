@@ -60,14 +60,5 @@ export default defineConfig({
     // import is let through. Nothing is compiled: `?raw` is the file's
     // text, and no test imports the stylesheet as a stylesheet.
     css: { include: [/\/src\/styles\.css\?raw$/] },
-    server: {
-      deps: {
-        // By default Vitest leaves packages in `node_modules` to Node to
-        // load as they are. A package named here is run through Vite's own
-        // pipeline instead, like the app's source. The starter template
-        // lists the three Foldkit packages.
-        inline: ['foldkit', '@foldkit/ui', '@foldkit/devtools'],
-      },
-    },
   },
 })

@@ -36,7 +36,6 @@
 // the editor can complete and check the options.
 import { defineConfig } from 'vite'
 
-import { foldkit } from '@foldkit/vite-plugin'
 import { sentryVitePlugin } from '@sentry/vite-plugin'
 import tailwindcss from '@tailwindcss/vite'
 
@@ -89,65 +88,6 @@ export default defineConfig({
     // Foldkit: the view gives class names as plain strings
     // (`h.Class('...')`).
     tailwindcss(),
-    // Foldkit's Vite plugin, `@foldkit/vite-plugin`. `foldkit()` returns
-    // several plugins as an array, which Vite flattens. What they do for
-    // this app:
-    //
-    //   - View identity, in development and in production builds. The app's
-    //     modules are rewritten so that the Html a view function returns is
-    //     stamped with that function's identity (its module path and name).
-    //     The runtime uses the stamp when it compares the old and new view:
-    //     if the function that produced a position has changed, it replaces
-    //     the DOM node instead of patching it, so DOM state cannot carry
-    //     over from one view to another. This is why FOLDKIT.md ("View")
-    //     says never to key branches. Without the plugin, every branch
-    //     point would need a key written by hand.
-    //
-    //   - Model preservation, in development only. When a file is saved the
-    //     page reloads in full, and the plugin gives the Model from before
-    //     the reload back to the runtime, so the app keeps its state. `init`
-    //     does not run on that path, which is behind FINDINGS.md, "In
-    //     development the page can boot already 'listening'".
-    //
-    //   - The devtools overlay, in development. It is mounted automatically
-    //     because `@foldkit/devtools` is installed as a dev dependency, and
-    //     it is left out of production builds.
-    //
-    //   - The devtools MCP relay, in development. A local WebSocket through
-    //     which the `foldkit_*` tools of `@foldkit/devtools-mcp` inspect the
-    //     running app (FOLDKIT.md, "Debugging").
-    //
-    //   - Dependency settings. It makes sure the app loads a single copy of
-    //     `foldkit`, and has Vite pre-bundle the Effect modules that Foldkit
-    //     imports, so that Foldkit and the app share one copy of Effect.
-    //
-    // The `ssr` option turns on server rendering, which here means
-    // prerendering: there is no server once the site is built.
-    //   - `serverEntry`: the file that renders a page for a request. In
-    //     development the dev server calls it for every page the browser
-    //     asks for, so pages are drawn the same way as in a build.
-    //   - `clientEntry`: the browser's script. With `build` set, the build
-    //     starts from this script and not from an `index.html`, and the
-    //     server entry produces the whole document.
-    //   - `build.prerender`: after bundling, the plugin calls the server
-    //     entry once for each path in its `prerenderPaths` and writes the
-    //     result to a file. `origin` is the site's address, used to make
-    //     the request for each path.
-    // A build therefore runs twice over: once for the browser, into
-    // `dist/client`, which is what Vercel serves (`vercel.json`), and once
-    // for Node, into `dist/server`, which exists only to do the rendering.
-    //
-    // NOTE: Foldkit marks server rendering experimental. Sources: the
-    // README in `repos/foldkit/packages/vite-plugin-foldkit/`, and for
-    // `build.prerender`, `prerenderPaths` and the two output folders,
-    // `src/build.ts` beside it.
-    foldkit({
-      ssr: {
-        serverEntry: '/src/entry.server.ts',
-        clientEntry: '/src/entry.ts',
-        build: { prerender: { origin: 'https://www.oktuner.com' } },
-      },
-    }),
     // Sentry's Vite plugin. On a build where it is enabled it uploads the
     // source maps to Sentry and writes a release name into the bundle, which
     // the SDK in `src/sentry.ts` picks up.
