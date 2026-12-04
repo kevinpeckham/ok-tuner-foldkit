@@ -17,7 +17,7 @@
 // route's path. Leaving the page unmounts it: its Scope closes, and with it
 // the microphone's Subscription. `enterRoute`, which switched the tuner off
 // on leaving, has no counterpart.
-import { Effect, Layer, Option, Schema, Stream } from 'effect'
+import { Cause, Effect, Layer, Option, Schema, Stream } from 'effect'
 import {
   Command,
   Component,
@@ -28,6 +28,7 @@ import {
 } from 'effect/ui'
 import { Html, HtmlCommand, HtmlHead } from 'effect/ui/html'
 
+import * as Crash from './crash'
 import * as Footer from './footer'
 import * as Header from './header'
 import {
@@ -47,6 +48,7 @@ import { PageHeading, pageHeading, tokens } from './page/link'
 import * as NotFound from './page/notFound'
 import * as Privacy from './page/privacy'
 import { AppRoute } from './route'
+import { reportCrash } from './sentry'
 import { OG_IMAGE_URL, SITE_NAME } from './site'
 import { Tuner, canonicalOf, pageDescription, pageTitle } from './view'
 
@@ -60,6 +62,8 @@ export const AppMessage = UiSchema.TaggedEnum({
   // The tuner's event: its "Add to Home Screen" control was pressed.
   RequestedInstallPromptTuner: {},
   CompletedShowInstallPrompt: { outcome: InstallOutcome },
+  // The tuner failed: its `onFailure`, with what the failure said.
+  FailedTuner: { reason: Schema.String, stack: Schema.String },
 })
 export type AppMessage = typeof AppMessage.Type
 
@@ -103,12 +107,37 @@ export class ShowInstallPrompt extends Command.Service<ShowInstallPrompt>()(
   )
 }
 
+// Reports a failed tuner to Sentry. Silent: there is nothing to do with the
+// answer. Foldkit's `crash.report` hook was handed the Model and the Message
+// at the moment of the crash; a child's `onFailure` is handed the failure
+// only.
+export class ReportCrash extends Command.Service<ReportCrash>()(
+  'app/ReportCrash',
+  { args: { reason: Schema.String, stack: Schema.String } },
+) {
+  static readonly layer = this.toLayer(({ reason, stack }) =>
+    Effect.ignoreCause(
+      Effect.sync(() =>
+        reportCrash({
+          error: Object.assign(new Error(reason), { stack }),
+          model: undefined,
+          message: Option.none(),
+        }),
+      ),
+    ),
+  )
+}
+
 // COMPONENT
 
 export const AppNoDeps = Html.component({
   name: 'App',
   props: Schema.Struct({ route: AppRoute }),
-  model: Schema.Struct({ route: AppRoute, installOffer: InstallOffer }),
+  model: Schema.Struct({
+    route: AppRoute,
+    installOffer: InstallOffer,
+    hasTunerFailed: Schema.Boolean,
+  }),
   message: AppMessage,
 }).make({
   // The first Model offers nothing: the build draws the page from it and has
@@ -117,6 +146,7 @@ export const AppNoDeps = Html.component({
     $.set({
       route: $.props.route,
       installOffer: InstallOffer.Unavailable(),
+      hasTunerFailed: false,
     }).run(DetectInstallOffer.make()),
 
   update: {
@@ -126,7 +156,7 @@ export const AppNoDeps = Html.component({
     ChangedRoute: ($, { route }) =>
       route._tag === $.model.route._tag
         ? $.evolve({ route })
-        : $.evolve({ route }).run(
+        : $.evolve({ route, hasTunerFailed: false }).run(
             HtmlCommand.focus(PageHeading, () => Component.noop, {
               preventScroll: true,
             }),
@@ -155,6 +185,14 @@ export const AppNoDeps = Html.component({
         installOffer: offer =>
           offer._tag === 'Prompting' ? InstallOffer.Unavailable() : offer,
       }).run(DetectInstallOffer.make()),
+
+    // The runtime has already closed the failed tuner, which released the
+    // microphone, and drawn its fallback. What is left is to say so in the
+    // title and to report it.
+    FailedTuner: ($, { reason, stack }) =>
+      $.evolve({ hasTunerFailed: true }).run(
+        ReportCrash.make({ reason, stack }),
+      ),
   },
 
   subscriptions: ({ model }) => [
@@ -175,7 +213,9 @@ export const AppNoDeps = Html.component({
   // marks in step with this list, and the server writes the same tags into
   // each prerendered file.
   head: ({ model }) => {
-    const title = pageTitle(model.route)
+    const title = model.hasTunerFailed
+      ? Crash.CRASH_TITLE
+      : pageTitle(model.route)
     const description = pageDescription(model.route)
     return [
       Head.title(title),
@@ -215,6 +255,17 @@ export const AppNoDeps = Html.component({
                     RequestedInstallPrompt: () =>
                       AppMessage.RequestedInstallPromptTuner(),
                   },
+                  // Every child is a failure boundary. A failed tuner shows
+                  // the crash panel in its place and tells this component.
+                  onFailure: ({ cause }) => {
+                    const error = Cause.squash(cause)
+                    return AppMessage.FailedTuner({
+                      reason: error instanceof Error ? error.message : `${error}`,
+                      stack:
+                        error instanceof Error ? (error.stack ?? '') : '',
+                    })
+                  },
+                  fallback: () => Crash.panel(h),
                 }),
               ),
             HowTo: () => HowTo.view(h),
@@ -233,7 +284,11 @@ export const AppNoDeps = Html.component({
 // output, for the `installPromptOffers` Subscription.
 export const App = AppNoDeps.pipe(
   Component.provide(
-    Layer.mergeAll(DetectInstallOffer.layer, ShowInstallPrompt.layer).pipe(
+    Layer.mergeAll(
+      DetectInstallOffer.layer,
+      ShowInstallPrompt.layer,
+      ReportCrash.layer,
+    ).pipe(
       Layer.provideMerge(installPromptsLayer),
     ),
   ),

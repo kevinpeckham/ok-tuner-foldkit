@@ -366,7 +366,7 @@ export const canonicalOf = (route: AppRoute): Option.Option<string> =>
 // body runs in a Scope that closes when the element is removed. It has
 // nothing to tell `update`, so it ends in `Component.noop` (Foldkit needed a
 // `CompletedAttachA4SelectOnFocus` Message).
-const AttachA4SelectOnFocus = Mount.make(
+export const AttachA4SelectOnFocus = Mount.make(
   'AttachA4SelectOnFocus',
   {},
   (node: HTMLInputElement) =>
@@ -786,6 +786,12 @@ const settingsMenuLook = (display: Display): string =>
     ? 'cursor-default text-blue-100/10'
     : 'cursor-pointer text-blue-100/80 hover:text-blue-100'
 
+// The Select's backdrop and positioner are `popover` elements, shown in the
+// top layer. A browser gives a popover a border, padding, a background and
+// `overflow: auto`; these classes take them off again, as the kit's
+// documentation asks.
+const POPOVER_RESET = 'border-0 bg-transparent p-0 overflow-visible'
+
 const TUNING_ITEMS = Array.map(TUNINGS, ({ id, label }) => ({
   value: id,
   label,
@@ -829,10 +835,15 @@ const tuningPickerView = (
       h.div(
         select
           .trigger(
-            h.button.class(
-              'flex w-full items-center gap-2 rounded-md bg-oxford-dark px-4 py-2 text-left',
-              tuningPickerLook(display),
-            ),
+            // The trigger is a `combobox`, a role that is not named by its
+            // content, so the name is given: the off-screen word "Tuning".
+            // The chosen tuning is the combobox's value.
+            h.button
+              .attr('aria-labelledby', TUNING_NAME_ID)
+              .class(
+                'flex w-full items-center gap-2 rounded-md bg-oxford-dark px-4 py-2 text-left',
+                tuningPickerLook(display),
+              ),
           )
           .children(
             h.span.class('flex w-full items-center gap-2').children(
@@ -848,8 +859,8 @@ const tuningPickerView = (
               ),
             ),
           ),
-        select.backdrop(h.div.class('select-reset fixed inset-0 z-10')),
-        select.positioner(h.div.class('select-reset z-20')).children(
+        select.backdrop(h.div.class(POPOVER_RESET, 'fixed inset-0 z-10')),
+        select.positioner(h.div.class(POPOVER_RESET, 'z-20')).children(
           select
             .popup(
               h.div
