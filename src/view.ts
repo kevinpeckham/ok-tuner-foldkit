@@ -526,37 +526,39 @@ const installNoteView = (h: TunerH, model: TunerModel) =>
               .class(...tokens(INSTALL_CONTROL_CLASS), 'cursor-pointer'),
           })
           .children(ADD_TO_HOME_SCREEN),
-        popover
-          .portal(h.div)
-          ?.children(
-            popover.backdrop(h.div.class('fixed inset-0 z-10')),
+        popover.portal(h.div)?.children(
+          popover.backdrop(h.div.class('fixed inset-0 z-10')),
+          popover.positioner(h.div.class('z-20')).children(
+            // Focus goes to the note itself when it opens, as it did, so
+            // a screen reader starts at its name. Left alone, the kit
+            // puts focus on the first thing Tab reaches, the Close
+            // button.
             popover
-              .positioner(h.div.class('z-20'))
+              .initialFocus(
+                popover.popup(
+                  h.div.class(
+                    'w-72 max-w-[calc(100vw-2rem)] rounded-md bg-oxford px-4 pt-3 pb-4 text-[14px] leading-snug text-blue-100/90 shadow-lg shadow-oxford-950',
+                  ),
+                ),
+              )
               .children(
                 popover
-                  .popup(
-                    h.div.class(
-                      'w-72 max-w-[calc(100vw-2rem)] rounded-md bg-oxford px-4 pt-3 pb-4 text-[14px] leading-snug text-blue-100/90 shadow-lg shadow-oxford-950',
+                  .title(h.h2.class('font-semibold'))
+                  .children(ADD_TO_HOME_SCREEN),
+                h.ol
+                  .class('mt-2 list-decimal space-y-1 pl-5')
+                  .children(Array.map(INSTALL_STEPS, step => h.li(step))),
+                h.p.class('mt-3').children(INSTALL_FALLBACK),
+                popover
+                  .close(
+                    h.button.class(
+                      'mt-3 cursor-pointer rounded-md border border-blue-100/20 bg-blue-300/5 px-3 py-1 hover:bg-blue-300/15',
                     ),
                   )
-                  .children(
-                    popover
-                      .title(h.h2.class('font-semibold'))
-                      .children(ADD_TO_HOME_SCREEN),
-                    h.ol
-                      .class('mt-2 list-decimal space-y-1 pl-5')
-                      .children(Array.map(INSTALL_STEPS, step => h.li(step))),
-                    h.p.class('mt-3').children(INSTALL_FALLBACK),
-                    popover
-                      .close(
-                        h.button.class(
-                          'mt-3 cursor-pointer rounded-md border border-blue-100/20 bg-blue-300/5 px-3 py-1 hover:bg-blue-300/15',
-                        ),
-                      )
-                      .children('Close'),
-                  ),
+                  .children('Close'),
               ),
           ),
+        ),
       ),
   })
 
@@ -876,8 +878,12 @@ const tuningPickerView = (
             .popup(
               h.div
                 .attr('aria-labelledby', TUNING_NAME_ID)
+                // `--available-height` is the room the kit measured between
+                // the button and the edge of the window. Foldkit's Listbox
+                // sized the list itself; with the kit the popup is given its
+                // limit here, and scrolls inside it.
                 .class(
-                  'scroll-cue w-(--anchor-width) rounded bg-oxford pt-1 pb-3 text-[15px] text-blue-100/90 shadow-lg shadow-oxford-950',
+                  'scroll-cue max-h-(--available-height) w-(--anchor-width) overflow-y-auto rounded bg-oxford pt-1 pb-3 text-[15px] text-blue-100/90 shadow-lg shadow-oxford-950',
                 ),
             )
             .children(
