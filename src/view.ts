@@ -503,6 +503,9 @@ const installNoteView = (h: TunerH, model: TunerModel) =>
   Popover(h, {
     key: 'install-note',
     props: {
+      // The popup's id, as Foldkit's Popover gave it: the control's
+      // `aria-controls` names it.
+      id: 'install-note-panel',
       open: model.isInstallNoteOpen,
       side: 'top',
       align: 'start',
@@ -518,10 +521,9 @@ const installNoteView = (h: TunerH, model: TunerModel) =>
       h.div.class('relative').children(
         popover
           .trigger({
-            element: h.button.class(
-              ...tokens(INSTALL_CONTROL_CLASS),
-              'cursor-pointer',
-            ),
+            element: h.button
+              .id('install-note-button')
+              .class(...tokens(INSTALL_CONTROL_CLASS), 'cursor-pointer'),
           })
           .children(ADD_TO_HOME_SCREEN),
         popover
@@ -909,6 +911,7 @@ const settingsMenuView = (h: TunerH, model: TunerModel, display: Display) =>
   Popover(h, {
     key: 'settings',
     props: {
+      id: 'a4-panel',
       open: model.isSettingsOpen,
       side: 'bottom',
       align: 'end',
