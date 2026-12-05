@@ -419,9 +419,42 @@ On 2026-12-04, on a local branch that was never pushed, `spike/effect-ui`. The w
 
 - **A new standalone app:** Effect UI, knowing it is unstable. Starting on Foldkit 0.x now means a port later, and Foldkit's authors say so themselves.
 - **An existing Foldkit app with nothing pressing:** stay, and port when the guide exists. The port is a week's careful work for a person and was an hour for an agent with the package's own documents, plus the tests it did not carry over.
-- **A feature embedded in another framework's page** (the pattern under "Embedding, not moving"): see the next section.
+- **A feature embedded in another framework's page** (the pattern under "Embedding, not moving"): Effect UI, by the measurements in the next section, once it has settled enough to trust. Keep the bridge: it is what made the change cheap.
 
 Everything above it in this playbook still applies to either framework: how to read the Svelte source, the tagged union for state, the order of work, how it was checked, the habits. Where it names a Foldkit API, look up the Effect UI one in `ai-docs/src/90_ui/`: the mapping the spike made had 32 rows and none was "cannot be done".
+
+### The embedded form on Effect UI: lighter, and simpler
+
+The pilot under "Embedding, not moving" put a Foldkit program with no view behind a Svelte component, through a bridge of two files. On 2026-12-05 that bridge and the tuner's machine were rewritten on Effect UI in a scratch branch of Stem Shovel, never pushed, to see what a host app gains or loses.
+
+**The bridge did its job.** Nine files changed: the dependencies, the Vite configuration, the bridge's Foldkit half, the machine, its input, and their tests. Everything above the bridge was left byte for byte as it was: the Svelte half, the tuner's component, their tests, every call site. All 6,549 of the host's tests passed, and the page was identical to the Foldkit one in DOM, classes, ARIA and computed styles. That is what the two-file bridge was for, and it held on the first change of framework it met.
+
+**How a program with no view runs on Effect UI.** It is written with `Component.define(...).logic(...)`, which imports no host, and mounted with `Renderer.mount` on a host object that draws nothing. Effect UI publishes that host interface so that others can implement one. No DOM node is involved, so Foldkit's "container must have an id" trap is gone.
+
+|                                       | On Foldkit                     | On Effect UI                          |
+| ------------------------------------- | ------------------------------ | ------------------------------------- |
+| The machine's script, gzip            | 105.4 kB                       | 72.4 kB                               |
+| The framework's share of the bundle   | Foldkit 27%, renderer included | `effect/ui` 17%: no HTML host, no kit |
+| A press as early as the button exists | 363 ms                         | 313 ms                                |
+| Script time over 5 s of listening     | 611 ms                         | 541 ms                                |
+| The bridge's Foldkit half, lines      | 147                            | 170                                   |
+| The machine, lines                    | 375                            | 347                                   |
+
+Foldkit could not leave its renderer out of a program that draws nothing. Effect UI can, because the host is separate from the core, and that is most of the saving.
+
+**What the bridge now does by hand,** each of which Foldkit gave:
+
+- **Checking what comes in.** A Foldkit Port decoded every value against its Schema. `root.send` trusts its caller, so the bridge decodes each event itself and refuses, with a warning, one it cannot read.
+- **Knowing the state changed.** There is no "subscribe to the Model" on a mounted program. The bridge uses the host's `commit` hook, which runs once after each batch of updates, reads the Model and sends a snapshot if it differs. That hook is an ordinary, documented part of the host interface, not a development tool.
+- **The Model and Message of a crash.** Effect UI hands a failure its cause and nothing else. The bridge wraps `update` to remember the Model and Message it was given, so the report to Sentry is as full as before.
+
+**What it no longer has to do:** close the microphone after a crash. The runtime closes whatever the failed program held.
+
+**What is lost:** Foldkit's lint rules for the machines, with nothing in their place. A Model kept across a hot edit, and the devtools, which attach to Effect UI's own browser host and not to a custom one.
+
+**And the app's Effect is free to move.** Foldkit asks for `effect ~4.1.0`. With it gone, the host's server code went to 4.2.0 and nothing outside the machines needed a change.
+
+**The recommendation made from it: move at the gate, not before.** The form is better on every number measured. It rests on three things in a framework that was three days old and is marked unstable throughout: the host interface, `mount`'s fallback, and when `commit` runs. A change to any of them is the bridge's to absorb again, in one file. Not seen: a real phone.
 
 ## The checklist
 
