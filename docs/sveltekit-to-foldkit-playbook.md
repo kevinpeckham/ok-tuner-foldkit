@@ -2,6 +2,8 @@
 
 Written 2026-12-02, after OK Tuner. For whoever does the next one, person or agent.
 
+**Read this first (2026-12-05): Foldkit has a successor.** Foldkit 0.x now gets critical fixes only, and new work is meant for Effect UI, which ships inside the `effect` package. The ideas in this playbook carry over. The API does not. "Foldkit became Effect UI", near the end, says what was tried and what to choose today.
+
 ## What this rests on
 
 One port, done once. The Stem Shovel tuner (a Svelte 5 component in a SvelteKit 3 app) became OK Tuner, a standalone Foldkit app, between 2026-11-24 and 2026-12-02: 33 pull requests, version 0.17.0, live at <https://www.oktuner.com/>.
@@ -369,6 +371,57 @@ Not worth it: anything built on remote functions, forms and the database (projec
 A fair rule: embed when the feature's hard bugs are about **state and time in the browser**. Leave it when they are about **data and the server**.
 
 And one about weight. The 112 kB is paid once per visit for the framework and Effect, and each further element adds only its own code: the tuner's was 20 kB. One embedded tool is expensive. Several, on pages a person moves between, share the cost. On a page that must load fast for a first-time visitor, it may be the reason to say no.
+
+## Foldkit became Effect UI
+
+Two days after this playbook was written, its framework changed under it.
+
+**What happened.** Foldkit's author joined the Effect team (announced 2026-11-19). Since 2026-11-30 Foldkit's own site says not to start new projects on Foldkit 0.x, which gets critical fixes until an upgrade guide exists. Its successor, Effect UI, shipped inside the `effect` package in version 4.2.0 on 2026-12-02: `effect/ui`, `effect/ui/html`, `effect/ui/kit`, `effect/ui/testing`. Every module is marked unstable. There is no upgrade guide and no codemod. Foldkit asks for `effect ~4.1.0`, so the two cannot be installed together: an app on Foldkit holds its Effect at 4.1.
+
+Its documentation is in the package, written for agents: `node_modules/effect/ai-docs/src/90_ui/`. Read that, not a web page: the site still said "not on npm" two days after it was.
+
+### OK Tuner was ported to it, as a spike
+
+On 2026-12-04, on a local branch that was never pushed, `spike/effect-ui`. The whole site: the tuner, four pages, prerendering with hydration, the crash handling, the service worker's build step unchanged. 768 tests, type check and lint passing. In headless Chrome it read the test tone and closed the microphone on Off and on leaving the page. Nothing was deployed.
+
+|                                     | Foldkit (`main`)    | Effect UI (spike)                               |
+| ----------------------------------- | ------------------- | ----------------------------------------------- |
+| Source, without comments            | 3,734 lines         | 3,503 lines                                     |
+| Script                              | 529 kB, 169 kB gzip | 533 kB, 184 kB gzip                             |
+| The framework's share of the script | 216 kB              | 258 kB, of which the component kit 80 kB        |
+| First visit to the home page        | 184 kB              | 200 kB                                          |
+| Until On / Off responds             | 164 and 209 ms      | 142 and 175 ms                                  |
+| Tests                               | 1,072               | 768 ported, about 300 not                       |
+| Pages at 1280 and 390 px            |                     | 11 of 12 screenshot pairs identical to the byte |
+
+**The ideas are the same and the shapes are not.** A Model as a Schema, Messages, a pure `update`, Commands, Subscriptions, routes, Story and Scene tests: all there. But a view is written `h.div.class(...).children(...)`, not `h.div([...], [...])`. `update` is one handler per Message. A Command that needs a service is a class with a Layer. A child component has its own Model and tells its parent through events, where Foldkit had submodels and messages to fold. Of the lines in the 19 files that touch the framework, 58% changed. The authors call the migration "an upgrade, not a rewrite". For this app it was a translation: nothing had to be redesigned, and every file that imports the framework was rewritten in shape, tests included. The pure modules and their tests did not change at all.
+
+**What got better:**
+
+- **A live resource needs no special construct.** The microphone is a scoped Effect inside a Subscription that is listed exactly while the Model wants it. The runtime closes it when the Subscription leaves, when the component unmounts and when it fails. About 150 lines of code and tests about closing the microphone went.
+- **A crash stays where it happened.** Each child is a failure boundary: a failed tuner is replaced by its own panel and the page round it keeps working. And a crash releases what the component held, which Foldkit's did not.
+- **The tests are stronger.** `Story.explore` checks a rule across every order of Messages (three rules, 264 states, 50 ms, and a false rule came back with the shortest path to break it). A Play mounts the real thing on a test clock. Every Command must be settled, so a test can no longer pass because a Command was never issued.
+- **Several entries of this project's `FINDINGS.md` stopped being true,** in the good direction: the root element survives, Tab order in a popup is the browser's own, `update`'s type no longer has to name a service.
+
+**What got worse, or is missing:**
+
+- **No Listbox.** The kit's `Select` is a combobox to a screen reader, with focus on the option and not the list. For a control that was tuned by reading the accessibility tree, that is a change to test with a real screen reader before shipping.
+- **No lint plugin.** Nothing checks the conventions by machine.
+- **No hook for an unhandled failure.** A report can be sent from a child's `onFailure`, with the error and not the Model and Message that Foldkit handed over.
+- **The router rewrites the address:** a trailing slash and the query string are dropped, campaign parameters with them.
+- **The router restores a component's Model on Back.** For the tuner that reopened the microphone with no press, until the component said `restore: false`. A test holds it.
+- **A Layer that fails to build fails its component.** Blocked site storage showed the crash panel until the store was given a fallback in memory.
+- **About 9% more script, compressed,** nearly all of it the kit's `Select` and `Popover`.
+
+**The decision, 2026-12-04: wait.** Nothing in OK Tuner needs what only Effect UI has, Foldkit 0.x still gets critical fixes, and the framework was two days old. The branch is the head start. Port when one of these is true: an upgrade guide exists; the kit has a Listbox, or a person with a screen reader accepts the combobox; there is a public hook for unhandled failures.
+
+### What to choose for the next port
+
+- **A new standalone app:** Effect UI, knowing it is unstable. Starting on Foldkit 0.x now means a port later, and Foldkit's authors say so themselves.
+- **An existing Foldkit app with nothing pressing:** stay, and port when the guide exists. The port is a week's careful work for a person and was an hour for an agent with the package's own documents, plus the tests it did not carry over.
+- **A feature embedded in another framework's page** (the pattern under "Embedding, not moving"): see the next section.
+
+Everything above it in this playbook still applies to either framework: how to read the Svelte source, the tagged union for state, the order of work, how it was checked, the habits. Where it names a Foldkit API, look up the Effect UI one in `ai-docs/src/90_ui/`: the mapping the spike made had 32 rows and none was "cannot be done".
 
 ## The checklist
 
