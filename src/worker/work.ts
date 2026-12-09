@@ -15,7 +15,7 @@
 // this can be tested short of a real browser: there is no service worker
 // in Vitest.
 //
-// A Foldkit app gets the same benefit from Commands: `update` returns a
+// An Effect UI app gets the same benefit from Commands: `update` issues a
 // description of the work, and the runtime does it, so a test can check
 // the description. A worker has no runtime to do that for it, so the
 // handing-over is written out here as plain function arguments.

@@ -10,7 +10,7 @@
 // the browser runs by itself.
 //
 // It is plain code, not a Command, a Subscription or anything else of the
-// Foldkit app's, for the reason src/analytics.ts gives for itself: this
+// Effect UI app's, for the reason src/analytics.ts gives for itself: this
 // is not part of what the app does. Nothing in the Model depends on it
 // and nothing on the page shows it. The app does not know whether it is
 // being served from the network or from the device, and has no need to.

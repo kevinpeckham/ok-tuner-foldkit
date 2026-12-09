@@ -92,7 +92,7 @@ describe('hrefToAppRoute', () => {
   })
 })
 
-// PLATFORM: the address a visitor arrives with.
+// THE ADDRESS A VISITOR ARRIVES WITH
 //
 // Effect UI's Router rewrites an address it counts as "redirected": one with
 // a trailing slash, or with a doubled slash. It rewrites it to the route's

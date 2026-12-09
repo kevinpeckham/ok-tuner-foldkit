@@ -923,8 +923,9 @@ describe('tuning', () => {
 })
 
 // In the tuner this one was ported from, choosing a tuning switched the
-// tuner on. Here only On / Off does (FINDINGS.md, "Only On / Off starts the
-// tuner"). Each test compares the whole Model, so anything a choice changed
+// tuner on. Here only On / Off does (FINDINGS.md, "A chosen tuning changes
+// only the tuning"). Each test compares the whole Model, so anything a
+// choice changed
 // besides the tuning would show.
 describe('choosing a tuning never starts the tuner', () => {
   // A failure that came from a real start, made by the real `update`: the

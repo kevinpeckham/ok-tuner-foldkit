@@ -3,31 +3,32 @@
 // What this file is. Sentry is the service that receives this app's error
 // reports. This module and its test are the only files that import
 // `@sentry/browser` (AGENTS.md, "Error reporting"), so the rest of the app
-// depends on three small functions and not on the SDK. Nothing from Foldkit
-// is imported here: these are plain functions that the Foldkit parts call.
+// depends on three small functions and not on the SDK. Nothing from Effect
+// UI is imported here: these are plain functions that the Effect UI parts
+// call.
 //
-// How it connects to the Foldkit parts. An error can reach Sentry by three
-// routes, and it helps to keep them apart.
+// How it connects to the Effect UI parts. An error can reach Sentry by
+// three routes, and it helps to keep them apart.
 //
-//   1. A crash inside the Foldkit runtime. The runtime itself catches an
-//      error thrown in `update`, in the view, in a Command, in a Subscription
-//      or in a managed resource's lifecycle, and shows the crash screen
-//      (src/crash.ts).
-//      Nothing reaches the browser's global error handlers, so Sentry's own
-//      handlers never see it. Foldkit's hook for this case is the
-//      `crash: { report }` option of `Runtime.makeApplication`, and
-//      `src/entry.ts` passes `reportCrash` to it. See FINDINGS.md, "Foldkit
-//      catches crashes itself, so Sentry's own handlers never see them".
+//   1. A component that fails. The runtime itself deals with an error
+//      thrown in a component's `update`, its view, a Command or a
+//      Subscription: it closes that component and draws its fallback, the
+//      crash screen (src/crash.ts). Effect UI has no crash hook to hand the
+//      error to. The report is made from the runtime's own record, the
+//      `MessageLog`: `reportingLog` in src/crash.ts is a log that calls a
+//      function when a component fails, and `src/entry.ts` gives it
+//      `reportCrash`. See FINDINGS.md, "The runtime's log is the crash
+//      hook".
 //
 //   2. A failure the app caught and handled, but which means something is
 //      broken. Today there is one: a microphone that fails to open for a
 //      reason the app does not recognise. (A refusal, an unsupported
 //      browser, and a missing, busy or unplugged microphone are the
 //      person's own situation, and are not reported.)
-//      `update` returns the `ReportProblem` Command (`src/main.ts`), and
+//      `update` issues the `ReportProblem` Command (`src/tuner.ts`), and
 //      that Command calls `reportMicrophoneProblem`. It is a Command, and
 //      not a call from where the error is caught, so that the report shows
-//      in the devtools history and is tested like any other Command. See
+//      in the devtools' record and is tested like any other Command. See
 //      FINDINGS.md, "A caught failure is reported by a Command, not where it
 //      is caught".
 //
@@ -42,7 +43,7 @@
 // what was learned on the way is in the Sentry section of FINDINGS.md.
 //
 // Read `src/instrument.ts` and `src/entry.ts` alongside this file, and the
-// `ReportProblem` Command in `src/main.ts`.
+// `ReportProblem` Command in `src/tuner.ts`.
 
 // `Option` is Effect's "value that may be absent". `String` is Effect's
 // module of string helpers, and inside this file the name hides JavaScript's
@@ -262,32 +263,32 @@ export const initSentry = (
 
 // REPORT
 
-// What Foldkit passes to a crash reporter: the error, the Model at the time,
-// and the Message that was being handled. The Message is an Option because a
-// crash can happen with no Message in hand, as in a managed resource's
-// lifecycle.
+// What a crash report holds: the error, the Models at the time, and the
+// Message that was being handled. The Message is an Option because a
+// component can fail with no Message in hand, as when a Subscription
+// breaks. `model` is one object with the Model of every mounted component,
+// keyed by where the component is in the tree.
 //
-// Foldkit's own type for this is `CrashContext<Model, Message>`. Here the
-// Model and the Message are typed `unknown`: the reporter only passes them on
-// to Sentry, and this way the file does not need to import `main.ts`.
+// It is the same shape as `CrashReport` in src/crash.ts, which is what
+// `reportingLog` there calls its function with. The Model and the Message
+// are typed `unknown`: the reporter only passes them on to Sentry, and this
+// way the file imports nothing from the app.
 type Crash = Readonly<{
   error: Error
   model: unknown
   message: Option.Option<unknown>
 }>
 
-// Route 1 in the header. `entry.ts` wires it in as the first half of the
-// `crash.report` hook (`Crash.reportThenClose(reportCrash, ...)`), and the
-// runtime calls it when it crashes.
+// Route 1 in the header. `entry.ts` hands it to `Crash.reportingLog`
+// (`ReportingLog` there), and that log calls it once for each component
+// that fails.
 //
 // `Sentry.captureException(error, context)` sends the error as a report.
 // `extra` is free-form data shown with the report in Sentry: here the Model,
 // and the Message. `Option.getOrUndefined` turns the Option into the Message
-// or `undefined`, since Sentry knows nothing of Options. The pattern is the
-// one in Foldkit's own documentation
-// (`repos/foldkit/packages/website/src/snippet/crashReport.ts`).
-/** Foldkit's crash hook: the error, with the Model and the Message that was
- *  being handled. The Model holds no personal data. */
+// or `undefined`, since Sentry knows nothing of Options.
+/** The crash reporter: the error, with the Models and the Message that was
+ *  being handled. The Models hold no personal data. */
 export const reportCrash = ({ error, model, message }: Crash): void => {
   Sentry.captureException(error, {
     extra: { model, message: Option.getOrUndefined(message) },
@@ -296,16 +297,16 @@ export const reportCrash = ({ error, model, message }: Crash): void => {
 
 // What `reportMicrophoneProblem` needs: the browser error's name and its
 // message. The same two fields are the arguments of the `ReportProblem`
-// Command and the payload of `MicrophoneFailure.Unexpected`, so `main.ts`
+// Command and the payload of `MicrophoneFailure.Unexpected`, so `tuner.ts`
 // passes them through unchanged.
 type MicrophoneProblem = Readonly<{ name: string; detail: string }>
 
 // The text of the report when the browser's error had no message.
 const NO_DETAIL = 'The browser gave no message.'
 
-// Route 2 in the header. The `ReportProblem` Command in `main.ts` calls this
-// inside `Effect.sync`. It is a plain function that returns nothing: the
-// Command wraps it and supplies the Message that says the report was made.
+// Route 2 in the header. The `ReportProblem` Command in `tuner.ts` calls
+// this inside `Effect.sync`. It is a plain function that returns nothing,
+// and the Command that wraps it is silent: no Message follows the report.
 //
 // What is sent is an Error built for the purpose. The browser's own error
 // object is gone by now, because the Model keeps only its name and message

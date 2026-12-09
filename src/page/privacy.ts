@@ -1,7 +1,7 @@
 // page/privacy.ts: the Privacy page, at `/privacy`.
 //
 // What this file is. One page of the app: what the site does with data, in
-// plain words. The first row of the footer links to it (src/footer.ts).
+// plain words. The footer on every page links to it (src/footer.ts).
 // Like the other text pages it is static: content as data, then a view
 // that lays it out.
 //
@@ -143,9 +143,12 @@ const SECTIONS: ReadonlyArray<Section> = [
 
 // VIEW
 
+// One part of a paragraph. A string is returned as it is and becomes text.
+// A link becomes an `<a>`. A child may be either.
 const partView = <M>(h: Html.H<M>, part: Part) =>
   typeof part === 'string' ? part : textLink(h, part.url, part.label)
 
+// One section: its title, then its paragraphs, each a run of parts.
 const sectionView = <M>(h: Html.H<M>, section: Section) =>
   h.section.class('mt-8').children(
     h.h2.class('font-semibold text-slate-50').children(section.title),
@@ -156,6 +159,9 @@ const sectionView = <M>(h: Html.H<M>, section: Section) =>
     ),
   )
 
+// The page: the heading that names it (`pageHeading`, src/page/link.ts,
+// where focus moves when the page appears), an opening paragraph, the
+// sections, and a link back to the tuner.
 export const view = <M>(h: Html.H<M>) =>
   h.div.class('max-w-prose').children(
     pageHeading(h)

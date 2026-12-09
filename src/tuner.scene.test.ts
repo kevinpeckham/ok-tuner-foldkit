@@ -673,7 +673,7 @@ describe('waiting for the microphone', () => {
 // Both lines are drawn on the tuner's screen, in a layer over the note, and
 // not under the tuner. Words that come and go under the tuner pushed the
 // rest of the page down and up again (FINDINGS.md, "The waiting line and
-// the failure line are drawn on the tuner's screen").
+// the failure line are on the tuner's screen").
 describe('the waiting line and the failure line are on the screen', () => {
   const busyModel = withTuner(
     TunerState.Failed({ failure: MicrophoneFailure.Busy() }),
@@ -809,8 +809,8 @@ describe('the waiting line and the failure line are on the screen', () => {
 })
 
 // What the cursor and the hover colour promise. A button that cannot be
-// pressed must not look as if it can (FINDINGS.md, "A disabled button must
-// not show the pointing hand").
+// pressed must not look as if it can (FINDINGS.md, "A disabled Button still
+// looks pressable unless the classes say otherwise").
 describe('the power button under a pointer', () => {
   test.each([
     ['off', offModel],
@@ -1103,7 +1103,8 @@ describe('strings', () => {
 
 // What a person who cannot see the screen is told, and by which element.
 // These rules were worked out with the accessibility tree of a real browser
-// open (FINDINGS.md, "What a screen reader is told"); the tests hold the
+// open (FINDINGS.md, "What a screen reader is given is read from Chrome,
+// and what it says is not"); the tests hold the
 // markup that gave that tree.
 describe('what a screen reader is told', () => {
   // A Model that is speaking: the announcer holds a note that has rung for
@@ -1226,8 +1227,8 @@ describe('what a screen reader is told', () => {
   })
 
   // Dimmed, never hidden: the tuning and its strings can be read while the
-  // tuner is off, at a contrast that was measured (FINDINGS.md, "Contrast,
-  // measured").
+  // tuner is off, at a contrast that was measured (FINDINGS.md, "The chosen
+  // tuning can be read while the tuner is off").
   test('off: the picker is at full strength, and the chips are dimmed, not hidden', () => {
     const s = from(offModel)
     expect(classesOf(s, picker)).toContain('text-blue-100/80')
@@ -1543,8 +1544,9 @@ describe('controls', () => {
   // CHOOSING A TUNING NEVER STARTS THE TUNER
   //
   // In the tuner this one was ported from, choosing a tuning switched the
-  // tuner on. Here only On / Off does (FINDINGS.md, "Only On / Off starts
-  // the tuner"). Each row begins in a state and ends in the same state.
+  // tuner on. Here only On / Off does (FINDINGS.md, "A chosen tuning changes
+  // only the tuning"). Each row begins in a state and ends in the same
+  // state.
   test.each([
     ['off', offModel, { button: power, pressed: 'false', busy: 'false' }],
     ['failed', failedModel, { button: power, pressed: 'false', busy: 'false' }],
@@ -1666,7 +1668,8 @@ describe('controls', () => {
   // measures the room between the button and the edge of the window and
   // hands it to the list as `--available-height`; the list is limited to
   // that and scrolls inside it. `scroll-cue` draws the fade that says there
-  // is more below (FINDINGS.md, "The open list says when it scrolls"). A
+  // is more below (FINDINGS.md, "The kit's Select: what it draws and what
+  // it leaves to the app"). A
   // fixed height (`max-h-64`) would be wrong on every screen but one.
   test('the open list is limited to the room the kit measures, and says when it scrolls', () => {
     const classes = classesOf(openTuningList(from(listening())), listbox)
@@ -1698,7 +1701,7 @@ describe('controls', () => {
   // wraps where it used to be cut short with an ellipsis, and the chips and
   // the small type shrink. From 360 up everything is as it was, which is
   // why every one of these is a class with the `min-[360px]:` prefix beside
-  // the narrow default (FINDINGS.md, "320 pixels").
+  // the narrow default (FINDINGS.md, "The page has no minimum width").
   test('below 360 pixels a label wraps and the chips and the small type are smaller, and from there up nothing changes', () => {
     const s = from(hearing(110, 0))
     expect(classesOf(s, shows('110.0 Hz · 0 cents · in tune'))).toEqual(

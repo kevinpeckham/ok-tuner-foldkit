@@ -6,9 +6,9 @@
 // a browser (decide.test.ts). The worker (sw.ts) calls it for every
 // request a page makes and then carries the decision out (work.ts).
 //
-// This is the same split the Foldkit app makes between `update`, which
+// This is the same split the Effect UI app makes between `update`, which
 // decides, and the runtime, which does. Here it is done by hand, because
-// a service worker is not a Foldkit app.
+// a service worker is not an Effect UI app.
 //
 // The rules, in order. The first that fits decides.
 //
@@ -61,7 +61,7 @@ export type RequestFacts = Readonly<{
 }>
 
 // The three decisions. A union of records told apart by `_tag`, the same
-// shape Foldkit's Messages have, written out by hand.
+// shape the app's Messages have, written out by hand.
 //   LeaveAlone    do not answer. The browser makes the request itself.
 //   KeptFirst     answer with the kept copy at `address`, or from the
 //                 network if there is none.
@@ -89,12 +89,13 @@ const namesFile = (pathname: string): boolean =>
 
 // The page an address asks for, as the app's router reads it: the path is
 // cut at its slashes and the empty parts are dropped, so `/how-to/` and
-// even `/how-to//` are `/how-to`, and `/` stays `/`. Foldkit's router does
-// exactly this (`pathToSegments` in its route parser), and the two must
-// agree: the kept page for an address has to be the page the app then
-// draws at that address, or the runtime would find a page it does not
-// recognise and rebuild it (FINDINGS.md, "What prerendering asks of the
-// code"). A test compares the two on a list of addresses.
+// even `/how-to//` are `/how-to`, and `/` stays `/`. The app's routes read
+// an address the same way (src/route.ts), and the two must agree: the kept
+// page for an address has to be the page the app then draws at that
+// address, or the browser would be handed a page that is not the one its
+// own drawing gives (FINDINGS.md, "Hydration repairs a page that does not
+// match"). A test compares the two on a list of addresses
+// (decide.test.ts).
 const pageAddressOf = (pathname: string): string =>
   `/${pathname
     .split('/')

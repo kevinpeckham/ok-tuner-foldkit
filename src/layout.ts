@@ -1,22 +1,23 @@
 // layout.ts: the frame every screen is drawn in.
 //
 // What this file is. Three strings of Tailwind classes, and nothing from
-// Foldkit: the page ground, the `<main>` and the block the content sits in. They were
-// written out in `view` in src/view.ts until the crash screen needed the
-// same frame.
+// Effect UI: the page ground, the `<main>` and the block the content sits
+// in. They were written out in the app's view until the crash screen needed
+// the same frame.
 //
 // Why they are in a file of their own. The crash screen (src/crash.ts) is
-// what Foldkit draws when the app has stopped, and it must look like the
-// site without calling the app's own `view`, which may be the code that
-// just threw. It also must not fall behind when the look changes: nobody
-// looks at a crash screen until it is needed. So the frame is stated once,
-// here, and `view`, the header, the footer and the crash screen all read it.
+// what the runtime draws when the root component has failed, and it must
+// look like the site without calling the root's own view, which may be the
+// code that just threw. It also must not fall behind when the look changes:
+// nobody looks at a crash screen until it is needed. So the frame is stated
+// once, here, and the root's view (src/main.ts) and the crash screen both
+// read it.
 //
 // Tailwind finds a class by reading the source as text (src/styles.css), so
 // a class name kept in a constant is found like any other, as long as it is
 // written out in full.
 //
-// Read with: `view` in src/view.ts, which puts the three together.
+// Read with: the root's view in src/main.ts, which puts the three together.
 
 // The dark ground (`bg-oxford-dark`, a colour defined in styles.css), the
 // colour and size of ordinary text, and the space kept clear at the left and
@@ -36,8 +37,9 @@
 // width").
 //
 // The classes are written one to a line in a template string, which reads
-// more easily than one long line. Foldkit splits a class string on any white
-// space, new lines included, so the two spellings give the same element.
+// more easily than one long line. `tokens` (src/page/link.ts) splits such a
+// string on any white space, new lines included, before it is handed to
+// `.class(...)`, so the two spellings give the same element.
 //
 // NOTE: the width is `w-full`, not `w-screen`, and there is no
 // `overflow-x-scroll`. `w-screen` is the window's width including its

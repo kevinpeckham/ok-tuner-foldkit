@@ -7,9 +7,9 @@
 // does here.
 //
 // Like the how-to page it is static: a view function and nothing more, with
-// its content kept as data above it. `view` in src/view.ts calls it when
-// the route is `BuiltWith`, and the footer on every page links to it
-// (src/footer.ts).
+// its content kept as data above it. The root's view in src/main.ts calls
+// it when the route is `BuiltWith`, and the footer on every page links to
+// it (src/footer.ts).
 //
 // Keep the list to what the app really depends on (package.json,
 // vite.config.ts, vercel.json), and change it when that changes.
@@ -22,8 +22,8 @@ import { pageHeading, textLink } from './link'
 
 // One card: the name of a thing, where to read about it, and what it does
 // in this app. `Readonly<{...}>` is the house way to write a record type
-// that is not a Schema (FOLDKIT.md, "Code Style"): nothing here is part of
-// the Model, so plain types will do.
+// that is not a Schema (EFFECT-UI.md, "Project conventions"): nothing here
+// is part of a Model, so plain types will do.
 type Item = Readonly<{ name: string; url: string; what: string }>
 
 // A titled group of cards, with a line under the title.
@@ -134,6 +134,10 @@ const GROUPS: ReadonlyArray<Group> = [
 
 // VIEW
 
+// One card. The name is the link, and its text is the link's accessible
+// name: there is no `aria-label` to drift from what is shown. The link goes
+// to another site, so the Router leaves the click to the browser, which
+// loads the address (src/page/link.ts).
 const itemView = <M>(h: Html.H<M>, item: Item) =>
   h.li
     .class('rounded-md border border-white/20 p-3 bg-blue-300/5')
@@ -147,6 +151,9 @@ const itemView = <M>(h: Html.H<M>, item: Item) =>
       h.p.class('mt-3 opacity-90').children(item.what),
     )
 
+// One group: its title, its line, and its cards in a grid of one column on
+// a phone and two from Tailwind's `sm` width up. The lists are not keyed:
+// they never change, so there is nothing for a key to keep track of.
 const groupView = <M>(h: Html.H<M>, group: Group) =>
   h.section
     .class('mt-12')
@@ -158,6 +165,11 @@ const groupView = <M>(h: Html.H<M>, group: Group) =>
         .children(Array.map(group.items, item => itemView(h, item))),
     )
 
+// The page. Children can be text and elements side by side, which is how a
+// link sits inside a sentence: the strings become text around the `<a>`.
+// A child can also be an array, so `Array.map(GROUPS, ...)` puts the groups
+// in among the fixed children. The heading is `pageHeading(h)`
+// (src/page/link.ts): focus moves there when the page appears.
 export const view = <M>(h: Html.H<M>) =>
   h.div(
     pageHeading(h)

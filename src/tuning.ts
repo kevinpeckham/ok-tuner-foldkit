@@ -1,20 +1,19 @@
 // tuning.ts: the list of tunings, and which string a note is nearest to.
 //
 // What this file is. Plain data and four small pure functions. There is no
-// Foldkit in it and nothing here can fail.
+// Effect UI in it and nothing here can fail.
 //
 // Where it sits in the app.
-//   - The Model (`src/main.ts`) does not hold a tuning. It holds only
-//     `tuningId`, a string. `src/view.ts` looks the tuning up with
+//   - The tuner's Model (`src/tuner.ts`) does not hold a tuning. It holds
+//     only `tuningId`, a string. `src/view.ts` looks the tuning up with
 //     `tuningById` each time it draws, so the Model stays small and holds
 //     nothing that can be worked out from it.
-//   - `TUNINGS` is the list of items the view gives to the tuning picker (a
-//     Listbox from `@foldkit/ui`). `main.ts` imports the `Tuning` type to say
-//     what kind of item that Listbox holds: `Listbox.create<Tuning>()`.
+//   - `TUNINGS` is the list the view makes the tuning picker's items from
+//     (the `Select` of Effect UI's kit, `tuningPickerView` in `view.ts`).
 //   - `nearestString` tells the view which string to light up for the note
 //     being heard.
 //   - `stringKey` gives the view the key of each string chip: the name by
-//     which Foldkit tells one chip of the row from another.
+//     which the runtime tells one chip of the row from another.
 //   - `isTuningId` and `DEFAULT_TUNING_ID` are used by `src/preferences.ts`
 //     to check a saved tuning id.
 //
@@ -167,16 +166,16 @@ export const nearestString = (
 
 // The key of one string chip. The view draws the strings as a mapped list
 // of keyed elements (`stringView` in `src/view.ts`), and a key is how
-// Foldkit knows which chip of one render is which chip of the next. Two
+// the runtime knows which chip of one render is which chip of the next. Two
 // rules decide what a key may be.
 //
-// It must be unique among the chips of a row. Foldkit's differ finds an
-// earlier element by its key, and with two alike it can patch the wrong
-// one (in development it warns: "Duplicate key ... among children of").
+// It must be unique among the chips of a row. That is the library's own
+// rule for `.key(...)`: the runtime finds an earlier element by its key,
+// and two alike cannot be told apart.
 //
 // It must name the thing and not where it happens to be or what it shows
-// (FOLDKIT.md, "View": key by a stable identifier, never by array position,
-// never from displayed data). The chips were keyed by their note at first,
+// (EFFECT-UI.md, "View": key from a stable identifier and never from the
+// position). The chips were keyed by their note at first,
 // which is displayed data, and which breaks the first rule as soon as a
 // tuning has two strings on one note. A string has no id of its own, so its
 // identity is spelled out here: which tuning it belongs to, and which

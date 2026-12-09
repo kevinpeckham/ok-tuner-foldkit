@@ -1,12 +1,41 @@
-// entry.ts: the browser's entry module. (Effect UI spike port.)
+// entry.ts: the one file that starts something.
 //
-// An entry module defines no components and provides platform Layers only:
-// here, the browser Router. `BrowserHost.mount` returns a Layer, and the tree
-// stays mounted while that Layer is built: `Layer.launch` builds it and never
-// lets go. This takes the place of `Runtime.makeApplication` and
-// `Runtime.hydrate`.
+// Every page the build writes loads this module and no other (the script's
+// tag is in `index.html`, and the build points it at the built file).
+// Everything else under src is definitions. src/main.ts declares the root
+// component, src/tuner.ts the tuner's logic and src/view.ts its view, but
+// none of them runs anything. This file gives the root component to Effect
+// UI's runtime, with the services that depend on where the app runs, and
+// starts it.
 //
-// Sentry starts first, as before: an import with a side effect.
+// Keeping the start here is an Effect UI convention (EFFECT-UI.md, "Entry
+// modules"): an entry module defines no components and provides platform
+// Layers only. Here those are the browser's Router, the store for the
+// preferences, the microphone and the log that reports crashes. What
+// belongs to one component is provided by that component, with
+// `Component.provide` (see LAYER in src/main.ts). Tests import the
+// components freely. They never import this file, so they never start an
+// app, and never start Sentry by accident.
+//
+// The runtime is the part of Effect UI that does things. Once started it
+// owns the loop: it draws each component from its Model with its view, turns
+// events in the page into Messages, calls `update` with each one, runs the
+// Commands that `update` issues, and starts and stops the Subscriptions,
+// the microphone among them. The app's own code is only ever called by it.
+//
+// How an app is started. There is no `run` function. `BrowserHost.mount`
+// and `HtmlHydrate.hydrate` each return a Layer, and the component tree is
+// mounted for as long as that Layer is built. A Layer is Effect's recipe
+// for building something that may need other things and may have to be
+// closed. So the app's needs are given to it the way any Layer's are, with
+// `Layer.provide`, and `Layer.launch` at the foot of the file builds the
+// whole and never lets go.
+//
+// Reading order: this file first, then src/main.ts, src/tuner.ts and
+// src/view.ts. src/instrument.ts explains the first import.
+
+// NOTE: this import must stay first. Imports are evaluated in order, and
+// Sentry has to be listening before the rest of the app loads.
 import './instrument'
 import { Effect, Layer, Option } from 'effect'
 import { MessageLog, Router } from 'effect/ui'
@@ -18,12 +47,22 @@ import {
 } from 'effect/ui/html'
 
 import { startAnalytics, startSpeedInsights } from './analytics'
+// The crash screen. Its file exports a function called `view`, like a page,
+// so it is imported as a namespace: `Crash.view`.
 import * as Crash from './crash'
 import { App } from './main'
+// Registers the service worker that lets the site open with no
+// connection. Called last, at the foot of this file.
 import { startOffline } from './offline'
 import { BrowserPlatform } from './platform'
 import { AppRoute, addressTheRouterKeeps } from './route'
 import { reportCrash } from './sentry'
+// The stylesheet. Vite sees this import in a build, compiles the file with
+// the Tailwind plugin, writes it to a hashed file, and adds a link to it to
+// every page. In a build nothing is imported into the script: the line is
+// here only so that the build finds the stylesheet. In development Vite
+// does load it through the script, so the page the dev server draws is
+// unstyled until the script has run. The file itself explains the theme.
 import './styles.css'
 
 // The address, before anything reads it. The Router rewrites an address
@@ -39,9 +78,17 @@ Option.match(addressTheRouterKeeps(window.location), {
     window.history.replaceState(window.history.state, '', address),
 })
 
+// Starts counting visits and measuring page speed, before the app itself
+// starts. Both are plain code run once, not part of the Effect UI app: each
+// function in src/analytics.ts adds one script tag on the live site and
+// does nothing anywhere else. The hostname is passed in so that "where" can
+// be tested without a browser's address. Neither call can throw, so
+// neither can keep the app below from starting.
 startAnalytics(window.location.hostname)
 startSpeedInsights(window.location.hostname)
 
+// The element the app is drawn into: `<div id="root">` in `index.html`. In
+// a built page it already holds the page, drawn by the build.
 const container = document.getElementById('root')
 
 // The state the server put in the page beside the HTML it drew:
@@ -54,18 +101,31 @@ if (container !== null) {
   const options = {
     // The root's fallback is the crash screen, for a failure of the root
     // itself. (A failed tuner is the root's business: see `FailedTuner` in
-    // src/main.ts.) It draws and does not report: every failure, the root's
-    // included, is reported by the log below.
+    // src/main.ts.) It is given the failure and a builder that can send no
+    // Message, and returns what to draw. It draws and does not report:
+    // every failure, the root's included, is reported by the log below.
     fallback: (_failure: unknown, h: Html.H<never>) => {
       Crash.keepTitle(Crash.CRASH_TITLE)
       return Crash.view(h)
     },
   }
 
-  // A prerendered page is hydrated: each instance adopts the server's Model
-  // and DOM nodes. A page with no state (there is none today) is mounted,
-  // into an emptied container: `mount` adds to what a container holds, so
-  // mounting over a prerendered page would draw the page twice.
+  // The app, as a Layer. Both calls take the root component, its props, the
+  // container and the options.
+  //
+  // The props are `Router.props(AppRoute)`: an Effect that asks the Router
+  // where the page is and gives `{ route }`. The runtime runs it once,
+  // before the root's `init`, which is how the root starts on the right
+  // page.
+  //
+  // A prerendered page is hydrated: each component starts from the Model
+  // the server drew it from and keeps the elements that are already there,
+  // attaching its event handlers. `init` is run again only to recover its
+  // Commands, which the build never ran. A page with no state (there is
+  // none today) is mounted, into an emptied container: `mount` adds to what
+  // a container holds, so mounting over a prerendered page would draw the
+  // page twice. `Layer.suspend` puts the emptying off until the Layer is
+  // built. See FINDINGS.md, "Hydration repairs a page that does not match".
   const Mounted =
     stateElement === null
       ? Layer.suspend(() => {
@@ -104,6 +164,11 @@ if (container !== null) {
   // never run, so the bundler drops it, and the `import(...)` inside it with
   // it: none of the devtools reaches a visitor. `await import(...)` is the
   // dynamic form of `import`, which is what lets it sit inside a branch.
+  //
+  // NOTE: anything else that provides a `MessageLog` to the root without
+  // going through `fanout` replaces the reporting log, and crash reports
+  // stop with nothing to say so (FINDINGS.md, "One `MessageLog`, shared
+  // with the devtools").
   const Log = import.meta.env.DEV
     ? MessageLog.fanout([
         ReportingLog,
@@ -111,8 +176,17 @@ if (container !== null) {
       ])
     : ReportingLog
 
+  // The app with everything it needs. Each `Layer.provide` gives the Layer
+  // before it the services of the Layer it names. The compiler holds this
+  // to the app's own types: leave one out, and `Layer.launch` below is
+  // given a Layer that still needs something and `Effect.runFork` does not
+  // compile.
   const Main = Mounted.pipe(
     Layer.provide(
+      // The Router for a browser. It reads the address, listens for clicks
+      // on links and for Back and Forward, and tells the root of each new
+      // address (see ROUTING in src/main.ts).
+      //
       // The app moves focus to the new page's heading itself, as it always
       // has, so the Router's own focus reset and its spoken page title are
       // switched off.
@@ -129,7 +203,8 @@ if (container !== null) {
       // back that way, and two things would be wrong if it were: a tuner
       // restored as listening would open the microphone with no press of
       // On / Off, and a page restored as "the tuner has failed" would say
-      // so over a tuner that works.
+      // so over a tuner that works. See FINDINGS.md, "The Router has two
+      // kinds of memory".
       BrowserRouter.layer({
         routes: AppRoute,
         focus: false,
@@ -137,7 +212,7 @@ if (container !== null) {
         restore: false,
       }),
     ),
-    // The store for the preferences and the microphone.
+    // The store for the preferences and the microphone (src/platform.ts).
     Layer.provide(BrowserPlatform),
     // Crash reports. The runtime writes every mount, every `update` and
     // every failure to the `MessageLog` service, which by default is a log
@@ -149,8 +224,30 @@ if (container !== null) {
     Layer.provide(Log),
   )
 
+  // Starts the app, for as long as the page lives. `Layer.launch` turns a
+  // Layer into an Effect that builds it and then never ends, and
+  // `Effect.runFork` runs that Effect in the background. From here on
+  // everything happens inside the runtime.
   Effect.runFork(Layer.launch(Main))
 }
 
-// The service worker: on a built site only.
+// Last, and after the app has started so that it can never hold the tuner
+// up: ask the browser to register the service worker, which keeps the
+// site's pages and files on the device so that it opens with no
+// connection (src/offline.ts, then src/worker/). Like the two calls at
+// the top of this file it is plain code run once, and it cannot throw.
+//
+// It does nothing on the dev server, where a worker would serve files
+// from an earlier build and break hot reload. `import.meta.env.PROD` is
+// how it knows: Vite replaces those words with `true` while it builds the
+// site and with `false` on the dev server, so in the built script this
+// line reads `startOffline(true)`.
+//
+// NOTE: despite its name this is not the environment that AGENTS.md
+// keeps out of `src` ("Environment and secrets"). That rule is about
+// `varlock/env`: values that come from `.env.schema` and 1Password, which
+// tests and `SKIP_VARLOCK` builds would then need. This is a constant of
+// the build tool, the same for everyone who builds, and it needs nothing.
+// It is read here, in the one file that starts things, and passed in, so
+// that src/offline.ts can be tested with either value.
 startOffline(import.meta.env.PROD)
