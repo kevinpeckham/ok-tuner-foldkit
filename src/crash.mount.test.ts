@@ -96,7 +96,9 @@ let maybeRunning: Fiber.Fiber<never> | undefined
 // Mounts the small app as `entry.ts` mounts the real one: into a container,
 // with a `fallback` that reports, sets the title and returns the crash
 // view, and with the browser Router beside it.
-const boot = (): Array<Report> => {
+const boot = (
+  options: Readonly<{ doesReportThrow?: boolean }> = {},
+): Array<Report> => {
   held.opened = 0
   held.closed = 0
   const container = document.createElement('div')
@@ -110,6 +112,9 @@ const boot = (): Array<Report> => {
         errorText: thrown instanceof Error ? thrown.message : String(thrown),
         wasScreenDrawn: bodyText().includes(HEADING),
       })
+      if (options.doesReportThrow === true) {
+        throw new Error('the report failed')
+      }
       document.title = Crash.CRASH_TITLE
       return Crash.view(h)
     },
@@ -215,6 +220,26 @@ describe('a crashed app with our crash view', () => {
   // the failed root's Scope closes, and everything opened in it is
   // released with it. The tuner's microphone is opened in such a Scope
   // (`src/tuner.play.test.ts` shows the release for a tuner that fails).
+  // The fallback is the last thing between a failure and an empty page.
+  // If it throws in its turn, the runtime has nothing left to draw: the
+  // app is gone and no screen takes its place. So nothing a fallback does
+  // before it returns the view may throw, the report least of all, since a
+  // report is the step most likely to fail (a blocked or broken Sentry).
+  // `src/entry.ts` is the fallback this is true of, and it cannot be
+  // imported here; this test holds the fact its author has to know.
+  test('a report that throws inside the fallback leaves the page empty', async () => {
+    const reports = boot({ doesReportThrow: true })
+    await waitFor(() => bodyText().includes(APP_BUTTON), 'the small app')
+    await waitFor(() => held.opened === 1, 'the Subscription to open')
+
+    document.querySelector('button')?.click()
+    await waitFor(() => reports.length === 1, 'the fallback to be called')
+    await waitFor(() => held.closed === 1, 'the app to be closed')
+
+    expect(bodyText()).toBe('')
+    expect(document.querySelector('h1')).toBeNull()
+  })
+
   test('lets go of what the app held open', async () => {
     boot()
     await waitFor(() => held.opened === 1, 'the Subscription to open')

@@ -407,18 +407,20 @@ describe.each([
 // was typed into it and not applied is not kept: the field shows the pitch
 // in use when the menu is next opened.
 describe('leaving with the settings menu open', () => {
-  it.effect.each([
-    ['listening', true],
-    ['off', false],
-  ] as const)(
+  it.effect.each([['listening'], ['off'], ['failed']] as const)(
     '%s: on coming back the menu is closed and the A4 text is put back',
-    ([_state, isListening]) =>
+    ([state]) =>
       Effect.gen(function* () {
         const play = yield* HtmlPlay.make(App, Router.props(AppRoute))
         const router = yield* Router.Router
-        if (isListening) {
+        if (state === 'listening') {
           yield* play.click(power)
           yield* play.expect(note).toHaveText('A2')
+        }
+        if (state === 'failed') {
+          microphone.refuses = true
+          yield* play.click(power)
+          yield* play.expect(alert).toHaveText(REFUSED)
         }
         yield* play.click(settings)
         yield* play.type(a4Field, '39')

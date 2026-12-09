@@ -203,6 +203,41 @@ describe('the settings menu', () => {
     )
     expect(isFocused(buttonNamed('On / Off'))).toBe(true)
   })
+
+  // PORT GAP: on `main` the menu took Tab and Shift+Tab for itself. A
+  // keydown handler on the A4 field (and one for Shift+Tab on the panel)
+  // closed the menu, cancelled the key and put the focus on the settings
+  // button, so the keyboard carried on from where the menu was opened. In
+  // the port nothing handles Tab: the key is left to the browser, the focus
+  // goes wherever the browser takes it, and the menu closes only because
+  // the focus has left it (the test above). Where that leaves a keyboard
+  // user depends on where the kit puts the panel in the document, which
+  // only a real browser can show.
+  test.fails.each([
+    ['Tab', false],
+    ['Shift+Tab', true],
+  ])(
+    '%s in the A4 field closes the menu and hands the focus back to its button',
+    async (_name, shiftKey) => {
+      await open()
+      await waitFor(() => isFocused(byId('a4-input')), 'the focus to reach A4')
+
+      const key = new KeyboardEvent('keydown', {
+        key: 'Tab',
+        shiftKey,
+        bubbles: true,
+        cancelable: true,
+      })
+      byId('a4-input').dispatchEvent(key)
+      // Long enough for the runtime to have drawn again, had it anything
+      // to draw.
+      await new Promise(resolve => setTimeout(resolve, 50))
+
+      expect(key.defaultPrevented).toBe(true)
+      expect(settings().getAttribute('aria-expanded')).toBe('false')
+      expect(isFocused(settings())).toBe(true)
+    },
+  )
 })
 
 // An iPhone, where the page cannot start the installation and can only
