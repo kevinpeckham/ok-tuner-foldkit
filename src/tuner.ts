@@ -484,10 +484,10 @@ export const TunerEvents = UiSchema.TaggedEnum({
 // covers typed failures (the store's own error) and also defects (something
 // threw), which `Effect.catch` would not see.
 //
-// Which store it is, is decided where the app is started: the browser's
-// localStorage in src/entry.ts, a store in memory in the build and in the
-// tests (src/platform.ts, which also says what happens when a browser
-// blocks storage).
+// Which store it is, is decided where the app is started. src/platform.ts
+// holds the two choices: the browser's `localStorage`, which src/entry.ts
+// provides, and a store in memory for the build and the tests. That file
+// also says what happens when a browser blocks storage.
 export class LoadPreferences extends Command.Service<LoadPreferences>()(
   'tuner/LoadPreferences',
   { success: TunerMessage },
