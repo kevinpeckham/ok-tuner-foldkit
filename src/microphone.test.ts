@@ -16,7 +16,7 @@
 // file played as the microphone (FINDINGS.md, "Checking the real page in
 // headless Chrome, with and without a microphone").
 
-import { Cause, Effect, Exit, Option, Scope } from 'effect'
+import { Cause, Effect, Exit, Fiber, Option, Scope } from 'effect'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 
 import {
@@ -637,6 +637,70 @@ describe('Microphone.layer', () => {
 
         yield* Scope.close(scope, Exit.void)
         expect(stop).toHaveBeenCalledTimes(1)
+      }).pipe(Effect.provide(Microphone.layer)),
+    )
+  })
+
+  // The browser has handed over the stream, and the audio context it gave
+  // is suspended and never wakes: `resume()` returns a Promise that neither
+  // resolves nor rejects. The start is then stuck half way, with the
+  // microphone open. Leaving the tuner's page must still close it.
+  //
+  // What makes that a thing to test: `Effect.acquireRelease` runs its first
+  // half uninterruptibly, so that an interrupt cannot land between getting
+  // a resource and registering how to release it. An interrupt is how the
+  // runtime stops a Subscription. With the whole start uninterruptible, the
+  // interrupt would wait for a Promise that never settles, and the stream
+  // would stay open until the tab was closed. So the one step that can
+  // wait for ever is marked `Effect.interruptible` (`resumeIfSuspended`),
+  // and the steps around it already shut what they opened on any failure,
+  // an interrupt included.
+  //
+  // `Effect.forkChild` starts the open as a Fiber of its own, so that the
+  // test can go on while it waits. `Fiber.interrupt` asks it to stop and
+  // waits until it has. The `timeoutOption` round it is for the failing
+  // case: without it the test would hang instead of failing.
+  test('a context that never wakes does not keep the microphone: an interrupt stops the stream and closes the context', async () => {
+    const stop = vi.fn()
+    const close = vi.fn(() => Promise.resolve())
+    const resume = vi.fn(() => new Promise<void>(() => {}))
+    vi.stubGlobal('navigator', {
+      mediaDevices: {
+        getUserMedia: () => Promise.resolve({ getTracks: () => [{ stop }] }),
+      },
+    })
+    vi.stubGlobal(
+      'AudioContext',
+      class {
+        state = 'suspended'
+        resume = resume
+        close = close
+      },
+    )
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const microphone = yield* Microphone
+        const scope = yield* Scope.make()
+        const fiber = yield* Effect.forkChild(
+          Scope.provide(microphone.open, scope),
+        )
+        // Long enough for the stream to arrive and `resume` to be called.
+        yield* Effect.sleep('20 millis')
+        expect(resume).toHaveBeenCalledTimes(1)
+        expect(stop).not.toHaveBeenCalled()
+
+        const stopped = yield* Effect.timeoutOption(
+          Fiber.interrupt(fiber),
+          '500 millis',
+        )
+        expect(Option.isSome(stopped)).toBe(true)
+        expect(stop).toHaveBeenCalledTimes(1)
+        expect(close).toHaveBeenCalledTimes(1)
+
+        // Nothing was acquired, so the Scope has nothing more to release.
+        yield* Scope.close(scope, Exit.void)
+        expect(stop).toHaveBeenCalledTimes(1)
+        expect(close).toHaveBeenCalledTimes(1)
       }).pipe(Effect.provide(Microphone.layer)),
     )
   })

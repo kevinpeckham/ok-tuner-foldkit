@@ -361,10 +361,25 @@ const closeContext = (context: AudioContext): Effect.Effect<void> =>
 //
 // NOTE: iOS can hand back a suspended context, which would read as on but
 // silent. A resume that fails is left alone: the context may still start.
+//
+// NOTE: `Effect.interruptible` is there for a `resume()` that never
+// settles. The whole start runs as the first half of an
+// `Effect.acquireRelease` (the foot of this file), and that half is
+// uninterruptible: a request to stop waits until it has finished. Waiting
+// for the browser's permission prompt that way is right, because a stream
+// that arrives late must still be caught and stopped. Waiting for a
+// Promise that may never settle is not: the stream is already open by
+// then, and leaving the page could not close it. `Effect.interruptible`
+// lets a request to stop land on this one step. The start then ends as a
+// failure, and the two `Effect.onError` steps round it (`listenTo`,
+// `acquireMicrophone`) close the context and stop the stream, as they do
+// for any other failure.
 const resumeIfSuspended = (context: AudioContext): Effect.Effect<void> =>
   context.state === 'running'
     ? Effect.void
-    : Effect.ignore(Effect.tryPromise(() => context.resume()))
+    : Effect.interruptible(
+        Effect.ignore(Effect.tryPromise(() => context.resume())),
+      )
 
 // Step 3: build the part of the audio graph the tuner reads from, and plug
 // the microphone into it.
