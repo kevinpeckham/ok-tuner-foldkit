@@ -1,19 +1,20 @@
 // page/notFound.ts: the page for an address the app does not have.
 //
 // Every address has to become some page, because the view must always
-// return something. `urlToAppRoute` in src/route.ts turns an address that no
-// router matches into the `NotFound` route, which carries the path that was
-// asked for, and `view` in src/view.ts calls this function for it.
+// return something. The routes in src/route.ts end with a catch-all, `/*`,
+// which turns an address no other route matches into the `NotFound` route.
+// The route carries the path that was asked for, and the root's view in
+// src/main.ts calls this function for it.
 //
 // Like the how-to page, this one is static: a view function and nothing
 // more.
 //
 // On the live site this is also the 404 page. The site is prerendered, and
 // the build draws this view once and writes it to `404.html`
-// (src/entry.server.ts, `NOT_FOUND_PATH`). An address with no file gets
-// status 404, and Vercel sends that file with it. The browser then takes
-// the page over like any other, so the link below changes page without a
-// page load.
+// (`NOT_FOUND_PATH` in src/pages.ts, and src/entry.server.ts). An address
+// with no file gets status 404, and Vercel sends that file with it. The
+// browser then takes the page over like any other, so the link below
+// changes page without a page load.
 //
 // NOTE: the page does not say which address was asked for, although the
 // route carries it. The one file is served for every unknown address, and
