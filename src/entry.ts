@@ -100,8 +100,8 @@ if (container !== null) {
     // that is switched off. This one remembers each mounted component's
     // Model and the Messages a failure could be traced to, and calls
     // `reportCrash` when a component fails: see `reportingLog` in
-    // src/crash.ts. `Layer.sync` makes the log
-    // when the Layer is built, so its memory belongs to this one mount.
+    // src/crash.ts. `Layer.sync` makes the log when the Layer is built, so
+    // its memory belongs to this one mount.
     Layer.provide(
       Layer.sync(MessageLog.MessageLog, () => Crash.reportingLog(reportCrash)),
     ),
