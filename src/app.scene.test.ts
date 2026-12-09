@@ -270,8 +270,8 @@ describe('built-with page', () => {
     for (const name of ['The App', 'Sound', 'Running It']) {
       s.expect(heading(name, 2)).toExist()
     }
-    s.expect(link('Foldkit'))
-      .toHaveAttribute('href', 'https://foldkit.dev')
+    s.expect(link('Effect UI'))
+      .toHaveAttribute('href', 'https://ui.effect.website')
       .expect(link('Effect'))
       .toHaveAttribute('href', 'https://effect.website')
       .expect(backLink)
@@ -303,7 +303,7 @@ describe('footer', () => {
         .toHaveAttribute('href', '/privacy')
         .expect(inFooter('Apache 2.0 license'))
         .toHaveAttribute('href', LICENSE_URL)
-        .expect(inFooter('Built with Foldkit'))
+        .expect(inFooter('Built with Effect UI'))
         .toHaveAttribute('href', '/built-with')
         .expect(inFooter('GitHub'))
         .toHaveAttribute('href', GITHUB_URL)

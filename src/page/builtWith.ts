@@ -40,14 +40,14 @@ const GROUPS: ReadonlyArray<Group> = [
     blurb: 'A web page, so it runs in the browser you already have.',
     items: [
       {
-        name: 'Foldkit',
-        url: 'https://foldkit.dev',
-        what: 'The framework: one Model, Messages and a pure update function, after the Elm architecture. Its components draw the tuning list, the settings menu and the level meter.',
+        name: 'Effect UI',
+        url: 'https://ui.effect.website',
+        what: 'The framework: components that each have a Model, Messages and a pure update function, after the Elm architecture. Its kit draws the tuning list and the settings menu. OK Tuner was first built with Foldkit, which Effect UI grew out of.',
       },
       {
         name: 'Effect',
         url: 'https://effect.website',
-        what: 'The library Foldkit is built on: typed effects, schemas and streams.',
+        what: 'The library Effect UI is part of: typed effects, schemas and streams.',
       },
       {
         name: 'TypeScript',

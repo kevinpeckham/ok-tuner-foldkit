@@ -232,7 +232,7 @@ describe('the other pages, as the build writes them', () => {
     [
       '/built-with',
       'Built with | OK Tuner',
-      ['Web Audio API', 'href="https://foldkit.dev"'],
+      ['Web Audio API', 'href="https://ui.effect.website"'],
     ],
     [
       '/privacy',
@@ -325,7 +325,7 @@ describe('every document', () => {
       expect(document.querySelectorAll('h1')).toHaveLength(1)
       const footer = document.querySelector('footer')?.textContent
       expect(footer).toContain('ad-free')
-      expect(footer).toContain('Built with Foldkit')
+      expect(footer).toContain('Built with Effect UI')
       expect(footer).toContain('Ported from')
       expect(document.head.querySelectorAll('title')).toHaveLength(1)
       expect(

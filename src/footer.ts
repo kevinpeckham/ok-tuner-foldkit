@@ -16,10 +16,6 @@ import {
 const separatorView = <M>(h: Html.H<M>) =>
   h.span.attr('aria-hidden', 'true').class('opacity-50').children('|')
 
-// NOTE: the link still says "Built with Foldkit". The spike keeps every
-// visible word as it is on `main`, so that the browser checks written for
-// `main` run unchanged against the port. A real port changes this label and
-// the page it leads to.
 export const view = <M>(h: Html.H<M>) =>
   h.footer
     .class('border-t border-white/10 pt-8 pb-12 text-xs')
@@ -39,7 +35,7 @@ export const view = <M>(h: Html.H<M>) =>
                 '.',
               ),
               textLink(h, AppRoute.Privacy.href(), 'Privacy'),
-              textLink(h, AppRoute.BuiltWith.href(), 'Built with Foldkit'),
+              textLink(h, AppRoute.BuiltWith.href(), 'Built with Effect UI'),
               textLink(h, GITHUB_URL, 'GitHub'),
             ),
           h.div

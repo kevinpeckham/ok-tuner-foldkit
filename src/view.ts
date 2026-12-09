@@ -333,7 +333,7 @@ export const pageDescription = (route: AppRoute): string =>
     HowTo: () =>
       'How to use OK Tuner: switch it on, play one string, and read the note, the needle and the nearest string of your tuning.',
     BuiltWith: () =>
-      'What OK Tuner is made of: Foldkit, Effect, the Web Audio API and the rest, all of it open source.',
+      'What OK Tuner is made of: Effect UI, Effect, the Web Audio API and the rest, all of it open source.',
     Privacy: () =>
       'What OK Tuner does with data: the sound never leaves your device, there are no ads and no cookies, and visits and page speed are measured without identifying anyone.',
     NotFound: () => 'There is no page at this address.',
