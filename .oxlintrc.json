@@ -2,22 +2,23 @@
 //
 // `bun run lint` runs three commands in a row (see `package.json`):
 //   1. `oxlint src` reads this file. oxlint is the linter. This pass holds a
-//      few general rules and all of Foldkit's own.
+//      few general rules.
 //   2. `effect-tsgo patch ...` prepares oxlint for Effect's type-aware rules.
 //   3. `oxlint --config .oxlintrc.effect.json --deny-warnings src` runs those
 //      rules. See that file.
 //
-// The file is Foldkit's starter template, unchanged: the one of the same
-// name in `repos/foldkit/packages/create-foldkit-app/templates/base/`.
+// The file began as Foldkit's starter template, and the rules below are the
+// ones that template set on top of Foldkit's own preset.
 // Comments are allowed here: oxlint and oxfmt both accept them in this file.
 {
   // Lets an editor complete and check the keys of this file.
   "$schema": "./node_modules/oxlint/configuration_schema.json",
-  // (Effect UI spike) Foldkit's preset, `@foldkit/oxlint-plugin`, was
-  // extended here. Effect UI ships no lint rules of its own, so the rules
-  // that enforced the framework's conventions by machine (no no-op Message,
-  // no `switch` on a Message's tag, no module-level mutable state, and the
-  // rest) are gone, and only the general rules below remain.
+  // Until version 0.17.0 this file extended Foldkit's preset,
+  // `@foldkit/oxlint-plugin`, which enforced the framework's conventions by
+  // machine: no no-op Message, no `switch` on a Message's tag, no
+  // module-level mutable state, and more. Effect UI ships no lint rules of
+  // its own yet, so only the general rules below remain, and the conventions
+  // in EFFECT-UI.md are kept by review.
   // oxlint's built-in TypeScript rules, two of which are switched on below.
   "plugins": ["typescript"],
   // oxlint groups its built-in rules into categories. With `correctness`
@@ -40,8 +41,8 @@
     // No `any`.
     "typescript/no-explicit-any": "error",
     // No type assertions at all: `value as Type` is an error everywhere.
-    // That covers FOLDKIT.md's "Never cast Schema values with `as Type`" and
-    // goes further. It is why the code uses type guards such as
+    // That covers EFFECT-UI.md's "never as an object literal with a cast"
+    // and goes further. It is why the code uses type guards such as
     // `Predicate.isString` where a cast would be shorter.
     "typescript/consistent-type-assertions": [
       "error",
@@ -56,13 +57,12 @@
       { "ignoreDeclarationSort": true, "ignoreCase": false }
     ]
   },
-  // Paths the linter skips. `repos/` is the vendored Foldkit source. The two
-  // config files at the root are listed too, so they are never linted
+  // Paths the linter skips. The two config files at the root are listed, so
+  // they are never linted
   // (FINDINGS.md, "`vite.config.ts` is not type-checked or linted").
   "ignorePatterns": [
     "dist/",
     "node_modules/",
-    "repos/",
     "**/*.d.ts",
     "vite.config.ts",
     "vitest.config.ts",
