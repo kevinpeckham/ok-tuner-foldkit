@@ -2,10 +2,12 @@
 //
 // Exercises `src/microphone.ts`: sorting whatever went wrong into a kind of
 // failure, the sentence shown for each kind, and the two Effects that open
-// and close the microphone. In the app those two Effects are the `acquire`
-// and `release` of a Foldkit managed resource, and the runtime runs them. A
-// Story never reaches them, and a Scene stands in for them with its
-// `ManagedResource` steps, so this is the file that runs them.
+// and close the microphone. In the app those two Effects are the two halves
+// of the `Microphone` service's `open`, which holds the microphone for as
+// long as a Scope is open; the tuner's Subscription is that Scope. A Story
+// never reaches them, a Scene only notes that the Subscription is wanted,
+// and a Play swaps the whole service for a fake, so this is the file that
+// runs them.
 //
 // These are plain Vitest tests. No microphone is involved: the tests replace
 // `navigator` and `AudioContext` with small fakes (`vi.stubGlobal`) that
@@ -30,11 +32,9 @@ import {
   releaseMicrophone,
 } from './microphone'
 
-// Take the fakes away after each test, and forget the streams the test
-// opened. `src/microphone.ts` remembers every stream it has open, in the
-// module and not in a Model, so what one test leaves open the next would
-// find (see 'closeOpenMicrophones' below). Several tests here acquire a
-// microphone and never release it.
+// Take the fakes away after each test. Nothing else is left behind:
+// `src/microphone.ts` keeps no note of what is open, and a test that
+// acquires a fake microphone and never releases it leaves only garbage.
 afterEach(() => {
   vi.unstubAllGlobals()
 })
@@ -61,9 +61,9 @@ const failureOf = (
 const named = (name: string, text: string): Error =>
   Object.assign(new Error(text), { name })
 
-// The classifier. Foldkit hands a managed resource's `onAcquireError`
-// whatever was thrown, typed `unknown`, so this function must cope with
-// anything. It reads a browser's error by its `name` and `message`
+// The classifier. A browser may throw anything when the microphone is
+// asked for, and what is caught is typed `unknown`, so this function must
+// cope with anything. It reads a browser's error by its `name` and `message`
 // properties, which is why an error-like object that is not an `Error` is
 // classified too (FINDINGS.md, "The Effect lint refuses `unknown` in an
 // error channel").
@@ -122,7 +122,7 @@ describe('microphoneFailure', () => {
 
 // What the person is told, for each kind of failure. The view puts this
 // sentence in the alert. The wording of the two fixed sentences is pinned
-// here, so `scene.test.ts` can compare against the constant.
+// here, so `tuner.scene.test.ts` can compare against the constant.
 // Two failures that are nobody's bug get kinds of their own, so the app can
 // say something plain and need not report them: no microphone at all, and a
 // microphone the browser could not start, which usually means another
@@ -492,9 +492,9 @@ describe('releaseMicrophone', () => {
   })
 
   // `close()` returns a Promise too, and a browser rejects it for a context
-  // that is already closed. The release must end all the same: Foldkit asks
-  // for a `release` that cannot fail, and nothing useful could be done about
-  // it (`Effect.ignore` in `closeContext`). `runPromise` would reject if the
+  // that is already closed. The release must end all the same: the
+  // release of a Scope's resource cannot fail, and nothing useful could be
+  // done about it (`Effect.ignore` in `closeContext`). `runPromise` would reject if the
   // Effect failed, so the `await` is the assertion that it did not. The
   // track was stopped first, so the microphone is off either way.
   test('a context that will not close does not fail the release', async () => {
@@ -527,12 +527,20 @@ describe('releaseMicrophone', () => {
   })
 })
 
-// THE SERVICE (Effect UI spike)
-
-// `closeOpenMicrophones` and its six tests are gone with the module-level set
-// of open streams: a crashed instance is closed by the runtime. What takes
-// their place is the scoped `open` of the `Microphone` service: the stream is
-// open while the Scope is, and closing the Scope stops it.
+// THE SERVICE
+//
+// `Microphone` is what the tuner asks for, and `Microphone.layer` is the
+// real one. Its `open` is a SCOPED Effect: it acquires the microphone and
+// registers the release with whatever Scope it runs in. A Scope is Effect's
+// record of what must be undone; closing it runs every release registered
+// with it, whether the work ended, failed or was interrupted.
+//
+// That is the whole of how the microphone is switched off. The tuner's
+// Subscription runs `open` in its own Scope. When the Model stops asking
+// for the Subscription, when the tuner's page is left, when a reading
+// throws, or when the whole app fails, the runtime closes that Scope. So
+// the app keeps no list of open streams and has no function to close them
+// all: there is nothing a crash could leave open.
 describe('Microphone.layer', () => {
   const stubAudio = () => {
     const stop = vi.fn()
@@ -568,6 +576,80 @@ describe('Microphone.layer', () => {
         expect(open.hasEnded()).toBe(false)
         expect(open.read().level).toBe(0)
         expect(stop).not.toHaveBeenCalled()
+        yield* Scope.close(scope, Exit.void)
+        expect(stop).toHaveBeenCalledTimes(1)
+        expect(close).toHaveBeenCalledTimes(1)
+      }).pipe(Effect.provide(Microphone.layer)),
+    )
+  })
+
+  // Two tuners are never on the page at once, but for a moment two Scopes
+  // can be: the one being closed and the one just opened. Each stops its
+  // own microphone and leaves the other's running.
+  test('closing one Scope stops its own microphone and no other', async () => {
+    const first = stubAudio()
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const microphone = yield* Microphone
+        const firstScope = yield* Scope.make()
+        yield* Scope.provide(microphone.open, firstScope)
+        const second = stubAudio()
+        const secondScope = yield* Scope.make()
+        yield* Scope.provide(microphone.open, secondScope)
+
+        yield* Scope.close(firstScope, Exit.void)
+        expect(first.stop).toHaveBeenCalledTimes(1)
+        expect(second.stop).not.toHaveBeenCalled()
+
+        yield* Scope.close(secondScope, Exit.void)
+        expect(first.stop).toHaveBeenCalledTimes(1)
+        expect(second.stop).toHaveBeenCalledTimes(1)
+      }).pipe(Effect.provide(Microphone.layer)),
+    )
+  })
+
+  // A start can fail half way: the browser gave the stream and then the
+  // audio could not be set up. The start stops the stream itself, at once.
+  // Nothing was acquired, so nothing is registered with the Scope, and
+  // closing it does not stop the track a second time.
+  test('a start that failed half way has stopped its stream, and closing the Scope stops nothing again', async () => {
+    const stop = vi.fn()
+    vi.stubGlobal('navigator', {
+      mediaDevices: {
+        getUserMedia: () => Promise.resolve({ getTracks: () => [{ stop }] }),
+      },
+    })
+    vi.stubGlobal(
+      'AudioContext',
+      class {
+        constructor() {
+          throw new Error('no audio')
+        }
+      },
+    )
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const microphone = yield* Microphone
+        const scope = yield* Scope.make()
+        const exit = yield* Effect.exit(Scope.provide(microphone.open, scope))
+        expect(Exit.isFailure(exit)).toBe(true)
+        expect(stop).toHaveBeenCalledTimes(1)
+
+        yield* Scope.close(scope, Exit.void)
+        expect(stop).toHaveBeenCalledTimes(1)
+      }).pipe(Effect.provide(Microphone.layer)),
+    )
+  })
+
+  // A Scope closes once. Closing it again finds nothing to release.
+  test('a Scope closed twice stops the microphone once', async () => {
+    const { stop, close } = stubAudio()
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const microphone = yield* Microphone
+        const scope = yield* Scope.make()
+        yield* Scope.provide(microphone.open, scope)
+        yield* Scope.close(scope, Exit.void)
         yield* Scope.close(scope, Exit.void)
         expect(stop).toHaveBeenCalledTimes(1)
         expect(close).toHaveBeenCalledTimes(1)

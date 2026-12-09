@@ -72,8 +72,8 @@
 // is play the child's part: `childEmit(Select, 'tuning', event)` sends the
 // Message this component's `onEmit` maps that event to. Whether a press, a
 // key or a lost focus makes the child emit the event is the kit's business,
-// tested by the kit; the real thing, clicked, is in `src/tuner.play.test.ts`
-// and in the browser checks.
+// tested by the kit; the real thing, clicked, is in `src/tuner.play.test.ts`,
+// and where the focus goes is in `src/tuner.mount.test.ts`.
 //
 // WHAT A SCENE CANNOT SEE
 //

@@ -1,14 +1,14 @@
 // INTONATION TESTS: the one rule for "in tune", and what the tuner says aloud
 //
 // Exercises `src/intonation.ts`: plain functions, tested with plain Vitest.
-// Nothing in this file is Foldkit, and the only Effect in it is `Option`.
+// Nothing in this file is Effect UI, and the only Effect in it is `Option`.
 //
 // Two things are pinned here. The first is the rule itself: a needle is
 // rounded to a whole cent, and that whole number is flat, in tune or sharp.
 // The second is the announcer, the small piece of memory that decides when
-// a screen reader is told something new. `story.test.ts` drives the same
-// announcer through `update`, reading by reading, and `scene.test.ts` shows
-// what the page makes of it.
+// a screen reader is told something new. `tuner.story.test.ts` drives the
+// same announcer through `update`, reading by reading, and
+// `tuner.scene.test.ts` shows what the page makes of it.
 
 // `Option` is Effect's type for a value that may be missing. The announcer
 // is given `Option.some(announcement)` when the screen shows a note and

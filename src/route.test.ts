@@ -1,9 +1,18 @@
-// route.test.ts: the routes, parsed and printed. (Effect UI spike port.)
+// THE ROUTES, PARSED AND PRINTED
+//
+// Routing has two directions, and both are tested here. A route prints its
+// path, for links: `AppRoute.HowTo.href()` gives `'/how-to'`. And an
+// address is parsed into a route, at start-up and whenever the address
+// changes: `pathToAppRoute` takes a path, `hrefToAppRoute` a whole address.
+// Nothing here needs a browser or a Router: a route is plain data.
 import { Option } from 'effect'
 import { describe, expect, test } from 'vitest'
 
 import { AppRoute, hrefToAppRoute, pathToAppRoute } from './route'
 
+// `hrefToAppRoute` returns an Option, because a string may not be an
+// address at all. Every string in this file but one is, so the helper
+// unwraps it and throws with a message that names the string if it is not.
 const routeOf = (raw: string): AppRoute =>
   Option.getOrThrowWith(
     hrefToAppRoute(raw),
@@ -11,6 +20,7 @@ const routeOf = (raw: string): AppRoute =>
   )
 
 describe('the routes', () => {
+  // Links are written with these, so a path is spelled in one place only.
   test('print the path of each page', () => {
     expect(AppRoute.Tuner.href()).toBe('/')
     expect(AppRoute.HowTo.href()).toBe('/how-to')
@@ -20,6 +30,7 @@ describe('the routes', () => {
 })
 
 describe('hrefToAppRoute', () => {
+  // The second row has no path at all: the bare domain is the tuner too.
   test.each(['http://localhost/', 'https://www.oktuner.com'])(
     '%s is the tuner',
     raw => {
@@ -27,6 +38,7 @@ describe('hrefToAppRoute', () => {
     },
   )
 
+  // A trailing slash, a query string and a fragment do not change the page.
   test.each([
     'http://localhost/how-to',
     'http://localhost/how-to/',
@@ -48,8 +60,9 @@ describe('hrefToAppRoute', () => {
     )
   })
 
-  // The catch-all keeps what it matched under `*`, without the leading
-  // slash. Foldkit's `NotFound` kept `path`, with it.
+  // Anything else is NotFound. A longer path is not the how-to page, and
+  // neither is the same word in capitals. The catch-all route `/*` keeps
+  // what it matched under `*`, without the leading slash.
   test.each([
     ['http://localhost/nope', 'nope'],
     ['http://localhost/how-to/extra', 'how-to/extra'],

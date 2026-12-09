@@ -87,7 +87,7 @@ const save = (preferences: {
 describe('LoadPreferences', () => {
   // `Effect.runPromise(effect)` runs an Effect and returns a Promise of its
   // result. An Effect is only a description of work until something runs it.
-  // In the app the Foldkit runtime does that. In a test, this call does.
+  // In the app the Effect UI runtime does that. In a test, this call does.
   test('reads the saved tuning and A4', async () => {
     localStorage.setItem(STORAGE_KEY, '{"tuningId":"bass","a4":442}')
 

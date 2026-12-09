@@ -101,7 +101,7 @@ describe('vercel.json headers', () => {
       `connect-src 'self' ${new URL(SENTRY_DSN).origin}`,
     )
     // Stylesheets from the site only. The one allowance is for `style`
-    // attributes on elements, which the tuner's needle and Foldkit's
+    // attributes on elements, which the tuner's needle and the kit's
     // components set: without it the page broke in a browser.
     expect(directive('style-src')).toBe("style-src 'self'")
     expect(directive('style-src-attr')).toBe("style-src-attr 'unsafe-inline'")
