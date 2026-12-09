@@ -120,6 +120,7 @@ describe('page loads', () => {
     '/How-To',
     '/how-to/extra',
     '/how-to//',
+    '//how-to',
     '/404',
   ])('agrees with the app’s router about %s', address => {
     const route = Option.getOrElse(hrefToAppRoute(`${ORIGIN}${address}`), () =>
@@ -135,19 +136,6 @@ describe('page loads', () => {
 
   // The rule that tells a page's address from a file's is "no dot in the
   // last part". It holds only while no page has one.
-  // NOTE (Effect UI spike): a difference the port brings. Foldkit's router
-  // read `//how-to` as the how-to page, and the worker's rules, which the
-  // port does not touch, still do: they answer it with the kept how-to page.
-  // Effect UI's router reads `//how-to` as an unknown address. So for this
-  // one address the worker and the app now disagree: the how-to page's file
-  // would be served, and the app would draw "Page not found" over it. A real
-  // port has to change one side.
-  test('//how-to: the worker still takes it for the how-to page, and the app no longer does', () => {
-    const decision = decisionFor(navigation('//how-to'))
-    expect(decision._tag === 'NetworkFirst' && decision.status).toBe(200)
-    expect(pathToAppRoute('//how-to')._tag).toBe('NotFound')
-  })
-
   test('no page of the site has a dot in the last part of its address', () => {
     expect(
       pagePaths.filter(path => path.slice(path.lastIndexOf('/')).includes('.')),
