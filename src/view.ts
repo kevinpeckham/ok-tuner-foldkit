@@ -526,7 +526,7 @@ const installNoteView = (h: TunerH, model: TunerModel) =>
               .class(...tokens(INSTALL_CONTROL_CLASS), 'cursor-pointer'),
           })
           .children(ADD_TO_HOME_SCREEN),
-        popover.portal(h.div)?.children(
+        popover.portal(PORTAL(h))?.children(
           popover.backdrop(h.div.class('fixed inset-0 z-10')),
           popover.positioner(h.div.class('z-20')).children(
             // Focus goes to the note itself when it opens, as it did, so
@@ -800,6 +800,15 @@ const settingsMenuLook = (display: Display): string =>
 // documentation asks.
 const POPOVER_RESET = 'border-0 bg-transparent p-0 overflow-visible'
 
+// The element a `Popover`'s portal is drawn as. The kit makes it a `popover`
+// element, so that it shows in the browser's top layer. Chrome gives a
+// `popover` element the role "group" unless it has one of its own, which put
+// a group with no name round the dialog in the accessibility tree. The kit
+// marks its own popover elements `presentation` (the Select's two are); this
+// one is ours to mark. It holds the backdrop and the dialog and means nothing
+// itself.
+const PORTAL = (h: TunerH) => h.div.attr('role', 'presentation')
+
 const TUNING_ITEMS = Array.map(TUNINGS, ({ id, label }) => ({
   value: id,
   label,
@@ -841,11 +850,18 @@ const tuningPickerView = (
     },
     view: select =>
       h.div(
+        // The picker's name, for a screen reader: the word "Tuning", off the
+        // screen. The trigger is a `combobox`. A combobox says two things:
+        // its name, which has to be given (its content does not name it, as
+        // a button's does), and what it holds, which a browser reads from
+        // the text inside it. So the name sits BESIDE the button and not in
+        // it. Inside, it was read twice: "Tuning, combo box, Tuning: Guitar
+        // - Standard" (seen in Chrome's accessibility tree). Here the picker
+        // reads as a labelled `<select>` does: "Tuning, combo box, Guitar -
+        // Standard". The list is named by the same word.
+        h.span.id(TUNING_NAME_ID).class('sr-only').children(TUNING_NAME),
         select
           .trigger(
-            // The trigger is a `combobox`, a role that is not named by its
-            // content, so the name is given: the off-screen word "Tuning".
-            // The chosen tuning is the combobox's value.
             h.button
               .attr('aria-labelledby', TUNING_NAME_ID)
               .class(
@@ -857,12 +873,6 @@ const tuningPickerView = (
             h.span
               .class('flex w-full items-center gap-2')
               .children(
-                h.span
-                  .class('sr-only')
-                  .children(
-                    h.span.id(TUNING_NAME_ID).children(TUNING_NAME),
-                    ': ',
-                  ),
                 h.span
                   .class('min-w-0 grow min-[360px]:truncate')
                   .children(tuning.label),
@@ -944,7 +954,7 @@ const settingsMenuView = (h: TunerH, model: TunerModel, display: Display) =>
           })
           .children(Icon.dotsThreeVertical(h, 'h-4 w-4')),
         popover
-          .portal(h.div)
+          .portal(PORTAL(h))
           ?.children(
             popover.backdrop(h.div.class('fixed inset-0 z-10')),
             popover

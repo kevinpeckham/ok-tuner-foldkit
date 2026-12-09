@@ -116,7 +116,7 @@ describe('before the app is running', () => {
       .expect(picker)
       .toBeDisabled()
       .expect(picker)
-      .toHaveText(/Tuning: Guitar - Standard/)
+      .toHaveText('Guitar - Standard')
   })
 
   test('the settings menu is drawn disabled', () => {
@@ -585,5 +585,58 @@ describe('add to home screen', () => {
       .toHaveCount(3)
       .expect(HtmlLocator.role('button', { name: 'Close' }))
       .toExist()
+  })
+})
+
+// WHAT A SCREEN READER IS GIVEN, AS CHECKED IN A BROWSER
+//
+// These tests hold what was found by reading Chrome's accessibility tree on
+// the built site (the tree a screen reader is given). Each one names
+// something that tree showed wrong first.
+describe('the names and roles Chrome reads', () => {
+  // A combobox has two things to say: its name, and what it holds. Chrome
+  // takes what it holds from the text inside the button. While the hidden
+  // word "Tuning" sat inside the button too, the picker was read as
+  // "Tuning, combo box, Tuning: Guitar - Standard": its name twice. The word
+  // now sits beside the button, and still names it.
+  test('the picker holds the chosen tuning and nothing else', () => {
+    from(offModel)
+      .expect(picker)
+      .toHaveText('Guitar - Standard')
+      .expect(picker)
+      .toHaveAccessibleName('Tuning')
+      .expect(Locator.attr('id', 'tuning-name'))
+      .toHaveText('Tuning')
+      .expect(Locator.attr('id', 'tuning-name').pipe(Locator.inside(picker)))
+      .toBeAbsent()
+  })
+
+  // An element with the `popover` attribute is a "group" to Chrome unless
+  // it says otherwise. The kit marks its own (the Select's backdrop and
+  // positioner) as `presentation`. The Popover's portal is an element this
+  // view supplies, so this view has to mark it: without the role, a screen
+  // reader entering the settings menu or the note met a group with no name
+  // round the dialog.
+  const unmarkedPopover = Locator.attr('popover').pipe(
+    Locator.and(Locator.not(Locator.attr('role', 'presentation'))),
+  )
+
+  test('with the settings menu open, no popover element is left as a nameless group', () => {
+    from({ ...offModel, isSettingsOpen: true })
+      .expect(HtmlLocator.role('dialog', { name: 'Tuner settings' }))
+      .toExist()
+      .expect(unmarkedPopover)
+      .toBeAbsent()
+  })
+
+  test('with the note open, no popover element is left as a nameless group', () => {
+    from(
+      { ...offModel, isInstallNoteOpen: true },
+      { installOffer: InstallOffer.Explainable() },
+    )
+      .expect(HtmlLocator.role('dialog', { name: 'Add to Home Screen' }))
+      .toExist()
+      .expect(unmarkedPopover)
+      .toBeAbsent()
   })
 })
