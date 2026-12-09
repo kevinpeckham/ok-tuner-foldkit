@@ -8,8 +8,8 @@
 //
 // Sentry starts first, as before: an import with a side effect.
 import './instrument'
-import { Cause, Effect, Layer, Option } from 'effect'
-import { Router } from 'effect/ui'
+import { Effect, Layer, Option } from 'effect'
+import { MessageLog, Router } from 'effect/ui'
 import {
   BrowserHost,
   BrowserRouter,
@@ -22,9 +22,22 @@ import * as Crash from './crash'
 import { App } from './main'
 import { startOffline } from './offline'
 import { BrowserPlatform } from './platform'
-import { AppRoute } from './route'
+import { AppRoute, addressTheRouterKeeps } from './route'
 import { reportCrash } from './sentry'
 import './styles.css'
+
+// The address, before anything reads it. The Router rewrites an address
+// with a trailing slash, and drops its query string as it does. This makes
+// the same change first and keeps the query string and the fragment, so the
+// Router finds nothing to rewrite: see `addressTheRouterKeeps` in
+// src/route.ts. It comes before the visit counter starts, so the counter
+// and the Router read the same address. `replaceState` changes the address
+// bar and nothing else: no page load, no new entry for Back.
+Option.match(addressTheRouterKeeps(window.location), {
+  onNone: () => undefined,
+  onSome: address =>
+    window.history.replaceState(window.history.state, '', address),
+})
 
 startAnalytics(window.location.hostname)
 startSpeedInsights(window.location.hostname)
@@ -41,18 +54,10 @@ if (container !== null) {
   const options = {
     // The root's fallback is the crash screen, for a failure of the root
     // itself. (A failed tuner is the root's business: see `FailedTuner` in
-    // src/main.ts.) There is no separate report hook, so the report is made
-    // here, before the screen is drawn.
-    fallback: (
-      failure: { readonly cause: Cause.Cause<unknown> },
-      h: Html.H<never>,
-    ) => {
-      reportCrash({
-        error: toError(Cause.squash(failure.cause)),
-        model: undefined,
-        message: Option.none(),
-      })
-      document.title = Crash.CRASH_TITLE
+    // src/main.ts.) It draws and does not report: every failure, the root's
+    // included, is reported by the log below.
+    fallback: (_failure: unknown, h: Html.H<never>) => {
+      Crash.keepTitle(Crash.CRASH_TITLE)
       return Crash.view(h)
     },
   }
@@ -90,13 +95,19 @@ if (container !== null) {
     ),
     // The store for the preferences and the microphone.
     Layer.provide(BrowserPlatform),
+    // Crash reports. The runtime writes every mount, every `update` and
+    // every failure to the `MessageLog` service, which by default is a log
+    // that is switched off. This one remembers each mounted component's
+    // Model and the Messages a failure could be traced to, and calls
+    // `reportCrash` when a component fails: see `reportingLog` in
+    // src/crash.ts. `Layer.sync` makes the log when the Layer is built, so
+    // its memory belongs to this one mount.
+    Layer.provide(
+      Layer.sync(MessageLog.MessageLog, () => Crash.reportingLog(reportCrash)),
+    ),
   )
 
   Effect.runFork(Layer.launch(Main))
-}
-
-function toError(thrown: unknown): Error {
-  return thrown instanceof Error ? thrown : new Error(String(thrown))
 }
 
 // The service worker: on a built site only.

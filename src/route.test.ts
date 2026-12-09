@@ -8,7 +8,12 @@
 import { Option } from 'effect'
 import { describe, expect, test } from 'vitest'
 
-import { AppRoute, hrefToAppRoute, pathToAppRoute } from './route'
+import {
+  AppRoute,
+  addressTheRouterKeeps,
+  hrefToAppRoute,
+  pathToAppRoute,
+} from './route'
 
 // `hrefToAppRoute` returns an Option, because a string may not be an
 // address at all. Every string in this file but one is, so the helper
@@ -85,4 +90,66 @@ describe('hrefToAppRoute', () => {
       Option.map(AppRoute.resolve('/how-to/'), resolved => resolved.redirected),
     ).toEqual(Option.some(true))
   })
+})
+
+// PLATFORM: the address a visitor arrives with.
+//
+// Effect UI's Router rewrites an address it counts as "redirected": one with
+// a trailing slash, or with a doubled slash. It rewrites it to the route's
+// printed form, and a printed route holds only the query fields the route
+// declares. Ours declare none, so `/how-to/?utm_source=x` became `/how-to`:
+// the campaign fields were gone before Vercel's visit counter read the
+// address, and gone on a reload. `addressTheRouterKeeps` gives the address
+// the Router will leave alone, with the query string and the fragment as
+// they came. The entry module puts it in the address bar before the Router
+// starts (src/entry.ts).
+describe('addressTheRouterKeeps', () => {
+  // `None` means "leave the address bar alone".
+  test.each([
+    ['/', '', ''],
+    ['/how-to', '', ''],
+    ['/how-to', '?from=bookmark', ''],
+    ['/', '?utm_source=x&utm_medium=y', ''],
+    ['/', '', '#frag'],
+    ['/no/such/page', '?x=1', ''],
+  ])('%s%s%s is left as it is', (pathname, search, hash) => {
+    expect(addressTheRouterKeeps({ pathname, search, hash })).toEqual(
+      Option.none(),
+    )
+  })
+
+  test.each([
+    ['/how-to/', '', '', '/how-to'],
+    ['/how-to/', '?from=bookmark', '', '/how-to?from=bookmark'],
+    [
+      '/how-to/',
+      '?utm_source=x&utm_medium=y',
+      '#mic',
+      '/how-to?utm_source=x&utm_medium=y#mic',
+    ],
+    ['/how-to/', '', '#mic', '/how-to#mic'],
+    ['//how-to', '?a=1', '', '/how-to?a=1'],
+    ['/privacy//', '?a=1', '', '/privacy?a=1'],
+    ['/no/such/page/', '?x=1', '', '/no/such/page?x=1'],
+  ])(
+    '%s%s%s becomes %s, with its query string and fragment',
+    (pathname, search, hash, expected) => {
+      expect(addressTheRouterKeeps({ pathname, search, hash })).toEqual(
+        Option.some(expected),
+      )
+    },
+  )
+
+  // The point of it: what it returns, the Router does not rewrite again.
+  test.each(['/how-to/', '//how-to', '/privacy//', '/no/such/page/', '/x//y/'])(
+    'the Router has nothing left to change in what %s becomes',
+    pathname => {
+      const kept = Option.getOrThrow(
+        addressTheRouterKeeps({ pathname, search: '?a=1', hash: '' }),
+      )
+      expect(
+        Option.map(AppRoute.resolve(kept), resolved => resolved.redirected),
+      ).toEqual(Option.some(false))
+    },
+  )
 })
