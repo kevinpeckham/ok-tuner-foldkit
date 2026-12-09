@@ -11,7 +11,6 @@
 //   - "leaving the tuner page switches the tuner off": the tuner is a child
 //     that unmounts with its page. Also in the Play.
 import { Head } from 'effect/ui'
-import { Component } from 'effect/ui'
 import { HtmlCommand, HtmlHead } from 'effect/ui/html'
 import { Story } from 'effect/ui/testing'
 import { describe, expect, test } from 'vitest'
@@ -22,7 +21,6 @@ import {
   AppMessage,
   AppNoDeps,
   DetectInstallOffer,
-  ReportCrash,
   ShowInstallPrompt,
 } from './main'
 import { AppRoute } from './route'
@@ -249,13 +247,14 @@ describe('add to home screen', () => {
 })
 
 describe('a failed tuner', () => {
-  const failed = AppMessage.FailedTuner({ reason: 'boom', stack: 'at x' })
+  const failed = AppMessage.FailedTuner()
 
-  test('is reported once, and the title says the tuner has stopped', () => {
-    const s = on(AppRoute.Tuner())
-      .send(failed)
-      .expectExact(ReportCrash.make({ reason: 'boom', stack: 'at x' }))
-      .resolve(ReportCrash, Component.noop)
+  // PLATFORM: the report is not this component's to make. The runtime's own
+  // record of the failure is what reports it, with the Model and the Message
+  // (src/crash.report.test.ts). A Story fails on a Command that nobody
+  // settled, so this test also shows that the root issues none.
+  test('the title says the tuner has stopped, and the root runs no Command for it', () => {
+    const s = on(AppRoute.Tuner()).send(failed)
     expect(s.model.hasTunerFailed).toBe(true)
     expect(
       Story.head(AppNoDeps, s.model, { route: AppRoute.Tuner() }),
@@ -265,7 +264,6 @@ describe('a failed tuner', () => {
   test('another page clears it', () => {
     const s = on(AppRoute.Tuner())
       .send(failed)
-      .resolve(ReportCrash, Component.noop)
       .send(AppMessage.ChangedRoute({ route: AppRoute.Privacy() }))
       .resolve(HtmlCommand.Focus, { found: true })
     expect(s.model.hasTunerFailed).toBe(false)
