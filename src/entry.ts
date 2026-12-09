@@ -85,6 +85,32 @@ if (container !== null) {
           options,
         )
 
+  // The log that reports crashes: see the comment where it is provided,
+  // below.
+  const ReportingLog = Layer.sync(MessageLog.MessageLog, () =>
+    Crash.reportingLog(reportCrash),
+  )
+
+  // In development the devtools want the same log (vite.config.ts, the
+  // devtools plugin). `MessageLog` is one service, and one service has one
+  // provider: with only the line above, the devtools' inspector would stay
+  // empty, because the plugin leaves alone a root that brings a log of its
+  // own. `MessageLog.fanout` is the framework's answer: it builds each
+  // Layer it is given and provides one log that passes every entry to all
+  // of them.
+  //
+  // `import.meta.env.DEV` is a constant Vite writes into the code: `true`
+  // under `vite dev`, `false` in a build. In a build the first branch can
+  // never run, so the bundler drops it, and the `import(...)` inside it with
+  // it: none of the devtools reaches a visitor. `await import(...)` is the
+  // dynamic form of `import`, which is what lets it sit inside a branch.
+  const Log = import.meta.env.DEV
+    ? MessageLog.fanout([
+        ReportingLog,
+        (await import('@effect/ui-devtools')).DevTools.layer(),
+      ])
+    : ReportingLog
+
   const Main = Mounted.pipe(
     Layer.provide(
       // The app moves focus to the new page's heading itself, as it always
@@ -102,9 +128,7 @@ if (container !== null) {
     // `reportCrash` when a component fails: see `reportingLog` in
     // src/crash.ts. `Layer.sync` makes the log when the Layer is built, so
     // its memory belongs to this one mount.
-    Layer.provide(
-      Layer.sync(MessageLog.MessageLog, () => Crash.reportingLog(reportCrash)),
-    ),
+    Layer.provide(Log),
   )
 
   Effect.runFork(Layer.launch(Main))
