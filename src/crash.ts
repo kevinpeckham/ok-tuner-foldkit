@@ -368,6 +368,13 @@ export const reportingLog = (
   // Which Message a failure is traced to. `failed.in` says what code threw
   // or failed: `'update'`, `'view'`, `'command'`, `'subscription'` and
   // others.
+  //
+  // NOTE: this function and `record` below use `switch`, and `record` a
+  // `for` loop, where the rest of the project matches a union with its own
+  // `match` and maps with Effect's modules. The entries are the library's
+  // plain TypeScript unions, not unions of ours, and have no `match` to
+  // call. It is a recorded exception and not a pattern to copy
+  // (EFFECT-UI.md, "Code style").
   const messageBehind = (failed: MessageLog.Failed): Option.Option<unknown> => {
     // An `update` that throws leaves no `Update` entry. Its Message is on
     // the failure itself.

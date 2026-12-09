@@ -337,8 +337,8 @@ describe('reportingLog, on two small components', () => {
 
   // WHICH MESSAGE
   //
-  // The Message in a report is the one the app was acting on when it failed,
-  // as it was under Foldkit: the one a failed `update` was given, the one
+  // The Message in a report is the one the app was acting on when it
+  // failed: the one a failed `update` was given, the one
   // that led to a view that could not be drawn, the one that started a
   // Command that failed. A failure that came from no Message (a
   // Subscription's, the first drawing of a component) has none. It is never
@@ -502,9 +502,9 @@ describe('reportingLog, on the app', () => {
         const [report] = reports
         assert.strictEqual(report?.error, thrown)
 
-        // What the Foldkit app's one Model held is now in several: the
-        // root's, the tuner's, and the kit's own for the picker and the
-        // settings menu. A report holds all of them, as it always did.
+        // The app's state is in several Models: the root's, the tuner's,
+        // and the kit's own for the picker and the settings menu. A report
+        // holds all of them.
         const model = report?.model
         assert.strictEqual(at(model, APP_PATH, 'route', '_tag'), 'Tuner')
         assert.strictEqual(at(model, APP_PATH, 'hasTunerFailed'), false)
@@ -516,8 +516,7 @@ describe('reportingLog, on the app', () => {
         )
 
         // The reading that threw never became a Message: the failure is the
-        // Subscription's, and came from no Message. So the report has none,
-        // as the Foldkit app's had none for the same failure.
+        // Subscription's, and came from no Message. So the report has none.
         assert.deepStrictEqual(report?.message, Option.none())
       }).pipe(Effect.provide(platformAt('/'))),
   )

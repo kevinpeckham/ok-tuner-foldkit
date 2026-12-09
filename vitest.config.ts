@@ -35,8 +35,8 @@ export default defineConfig({
   test: {
     // Which files are tests: anything under `src` ending in `.test.ts` or
     // `.spec.ts`. Tests sit beside the code they cover. The pattern also
-    // keeps Vitest out of `repos/`, vendored source that has test files of
-    // its own.
+    // keeps Vitest out of every other folder, `node_modules` and the
+    // worktrees under `.claude` among them.
     include: ['src/**/*.{test,spec}.ts'],
     // Tests do not run in a browser, so there is no real `window` or
     // `document`. happy-dom is a simulated browser environment that supplies

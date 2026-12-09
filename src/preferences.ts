@@ -3,19 +3,20 @@
 // What this file is. The saved preferences (which tuning, and what frequency
 // A4 is), their limits and defaults, and the pure functions that turn them
 // into JSON text and back. It does not touch `localStorage`. Reading and
-// writing storage are side effects, and in a Foldkit app side effects are
-// kept out of plain functions: they live in `src/main.ts`, as one Command
-// for the read at start-up and one for each write.
+// writing storage are side effects, and in an Effect UI app side effects
+// are kept out of plain functions: they live in `src/tuner.ts`, as one
+// Command for the read at start-up and one for each write.
 //
 // Where it sits in the app.
-//   - Startup. `init` in `main.ts` builds the first Model from the defaults
-//     below and returns the `LoadPreferences` Command. Once the app is
-//     running in the browser, that Command reads the text stored under
-//     STORAGE_KEY and gives it to `preferencesFromJson`, and `update` puts
-//     the result in the Model. The read cannot happen in `init`, which is a
-//     pure function and also runs in the build, where there is no storage.
+//   - Startup. The tuner's `init` in `tuner.ts` builds the first Model from
+//     the defaults below and issues the `LoadPreferences` Command. Once the
+//     app is running in the browser, that Command reads the text stored
+//     under STORAGE_KEY and gives it to `preferencesFromJson`, and `update`
+//     puts the result in the Model. The read cannot happen in `init`, which
+//     is a pure function and also runs in the build, where there is no
+//     storage.
 //   - Saving. When the person picks a tuning or types a usable A4, `update`
-//     returns the `SavePreferences` Command, which writes
+//     issues the `SavePreferences` Command, which writes
 //     `preferencesToJson(...)` back under the same key.
 //   - Typing. `parseA4` decides whether the text in the A4 field is a usable
 //     value. `update` uses it to apply the value, and `src/view.ts` uses it
@@ -26,8 +27,8 @@
 // `preferencesFromJson` therefore never fails. Whatever it is given, it
 // returns a complete, valid `Preferences`.
 //
-// Read `src/tuning.ts` before this file, and the INIT and COMMAND sections of
-// `src/main.ts` after it.
+// Read `src/tuning.ts` before this file, and the COMMAND and LOGIC sections
+// of `src/tuner.ts` after it.
 
 // `Option` (a value that may be absent), `Schema` (types that also exist at
 // runtime, and can check and convert data) and `pipe` (passes a value through
@@ -38,12 +39,12 @@ import { DEFAULT_TUNING_ID, isTuningId } from './tuning'
 
 // The saved preferences, as an Effect Schema. This one declaration is used
 // three ways:
-//   - The `CompletedLoadPreferences` Message in `main.ts` carries a value
+//   - The `CompletedLoadPreferences` Message in `tuner.ts` carries a value
 //     of this shape, so the Schema is the type of its `preferences` field.
 //   - `encodePreferences` at the bottom of this file is built from it.
 //   - The `type` on the line after is read off it with `.Type`, so the
 //     TypeScript type and the Schema cannot drift apart. The `const` and the
-//     `type` share a name on purpose, as throughout Foldkit code.
+//     `type` share a name on purpose, as throughout this project.
 // `tuningId` is one of the ids in `src/tuning.ts`. `a4` is the frequency of
 // A4 in Hz.
 export const Preferences = Schema.Struct({
@@ -65,9 +66,8 @@ export const A4_MAX = 480
 export const A4_DEFAULT = 440
 
 // What every visit starts with, and what a first visit keeps.
-// `LoadPreferences` in `main.ts` also falls back to this when storage cannot
-// be read at all (FINDINGS.md, "Blocked site storage throws
-// while the storage layer is built, outside the typed error channel").
+// `LoadPreferences` in `tuner.ts` also falls back to this when the store
+// cannot be read at all.
 export const DEFAULT_PREFERENCES: Preferences = {
   tuningId: DEFAULT_TUNING_ID,
   a4: A4_DEFAULT,
@@ -91,7 +91,7 @@ const isA4InRange = (a4: number): boolean =>
 //      not a number becomes NaN.
 //   4. `Option.filter(isA4InRange)`: keep the number only if it is finite
 //      and from 400 to 480.
-// `update` in `main.ts` applies and saves the value when this gives `Some`.
+// `update` in `tuner.ts` applies and saves the value when this gives `Some`.
 // When it gives `None`, the text stays in the field and the A4 in use is
 // left alone, so a half-typed number never reaches the tuner. Decimals such
 // as 442.5 and forms such as "4e2" pass: see docs/backlog.md, "A4 field
@@ -139,8 +139,8 @@ const decodeSavedFields = Schema.decodeUnknownOption(
 const decodeString = Schema.decodeUnknownOption(Schema.String)
 const decodeNumber = Schema.decodeUnknownOption(Schema.Number)
 
-// The function `LoadPreferences` in `main.ts` calls at startup. Its argument is already
-// an Option, because the storage key may hold nothing.
+// The function `LoadPreferences` in `tuner.ts` calls at startup. Its
+// argument is already an Option, because the storage key may hold nothing.
 //
 //   - `Option.flatMap(decodeSavedFields)`: if there is text, decode it. The
 //     decoder itself returns an Option, and `flatMap` joins the two, so
@@ -191,7 +191,7 @@ export const preferencesFromJson = (
 // `Preferences`, so a value that reaches it already fits.
 const encodePreferences = Schema.encodeSync(Schema.fromJsonString(Preferences))
 
-// What the `SavePreferences` Command in `main.ts` writes to storage. The
+// What the `SavePreferences` Command in `tuner.ts` writes to storage. The
 // Command's arguments are `{ tuningId, a4 }`, which is exactly a
 // `Preferences`, so it passes them straight in.
 export const preferencesToJson = (preferences: Preferences): string =>

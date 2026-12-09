@@ -4,7 +4,7 @@
 // very small program that the browser runs beside the page, and that can
 // answer the page's requests from files it has kept on the device. It is
 // what lets the tuner open with no connection. It is not part of the
-// Foldkit app, and the app does not know it exists: the page registers it
+// Effect UI app, and the app does not know it exists: the page registers it
 // (src/offline.ts) and from then on the browser runs it by itself.
 //
 // The folder's files, in reading order:
@@ -22,7 +22,7 @@
 //   - the worker reads the cache names;
 //   - the page (src/offline.ts) reads the worker's address.
 //
-// NOTE: nothing in this folder imports Effect or Foldkit, or anything
+// NOTE: nothing in this folder imports Effect or Effect UI, or anything
 // else. Everything here is bundled into the worker, which has to be
 // fetched and started by every visitor's browser, so it is plain
 // TypeScript: arrays, strings and `undefined`, where the app would use
@@ -105,8 +105,8 @@ export const NEVER_KEPT: ReadonlyArray<string> = [
   '/sitemap.xml',
 ]
 
-// What a page's file is called. The build writes each page as a folder
-// holding one of these (src/entry.server.ts).
+// What a page's file is called. After a build each page is a folder
+// holding one of these (scripts/pages.ts moves them there).
 const INDEX_FILE = '/index.html'
 
 // Whether a built file is one the worker must not keep:

@@ -2,7 +2,7 @@
 //
 // What this file is. Plain constants: the version, the addresses the
 // footer, the Built With page and the crash screen link to, and the two
-// facts the head and the web app manifest share. Nothing from Foldkit is
+// facts the head and the web app manifest share. Nothing from Effect UI is
 // here. They are in one file so that an address is written once,
 // and so that the tests can check a link against the same constant the view
 // uses.
@@ -72,7 +72,7 @@ export const OG_IMAGE_URL = `${SITE_ORIGIN}/og-image.png`
 // The web app manifest: the file that tells a phone how to install the
 // site as an app (its name, its icons, where it starts). The file is
 // public/manifest.webmanifest, which Vite serves from the site's root, and
-// every page's head links to it (src/entry.server.ts). `.webmanifest` is
+// every page's head links to it (`index.html`). `.webmanifest` is
 // the extension the specification registers for it.
 /** Where the web app manifest is served. */
 export const MANIFEST_PATH = '/manifest.webmanifest'

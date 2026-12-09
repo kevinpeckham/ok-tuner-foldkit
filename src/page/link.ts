@@ -37,7 +37,7 @@ export const tokens = (classes: string): ReadonlyArray<string> =>
 
 // The look of a link in running text: underlined, in the colour of the text
 // around it, and in the accent colour under the pointer. The focus ring
-// takes the text's colour too (`outline-current`). The `focus-visible:`
+// takes the text's colour too (the last class of the list). The `focus-visible:`
 // classes draw a ring when the link is reached with the keyboard, and not
 // when it is clicked.
 export const LINK_CLASS = `

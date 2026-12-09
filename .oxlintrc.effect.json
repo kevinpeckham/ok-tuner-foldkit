@@ -2,7 +2,7 @@
 //
 // The last command of `bun run lint` reads this file:
 // `oxlint --config .oxlintrc.effect.json --deny-warnings src`. The first
-// pass (`.oxlintrc.json`) holds the general rules and Foldkit's.
+// pass (`.oxlintrc.json`) holds the general rules.
 //
 // These rules come from `@effect/tsgo`, the Effect team's tooling for
 // TypeScript. They are type-aware: they read the types of the code, not
@@ -15,8 +15,9 @@
 // `unknown` in an error channel": it is why `src/microphone.ts` has a typed
 // `MicrophoneError`.
 //
-// The file is Foldkit's starter template, unchanged: the one of the same
-// name in `repos/foldkit/packages/create-foldkit-app/templates/base/`.
+// The file began as the one of the same name in Foldkit's starter template,
+// which is where the sixteen added rules come from. The two rules switched
+// off were added for Effect UI.
 {
   // Lets an editor complete and check the keys of this file.
   "$schema": "./node_modules/@effect/tsgo/oxlint-schema.json",
