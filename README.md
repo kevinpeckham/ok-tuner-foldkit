@@ -1,60 +1,73 @@
 # OK Tuner
 
-A chromatic instrument tuner that runs in the browser, built with [Foldkit](https://foldkit.dev). It listens to the microphone, shows the nearest note and how many cents sharp or flat it is, and lights the nearest string of the chosen tuning. To a screen reader it says the note and whether it is flat, in tune or sharp. Nothing is recorded.
+A chromatic instrument tuner that runs in the browser, built with [Effect UI](https://ui.effect.website), the frontend framework inside [Effect](https://effect.website). It listens to the microphone, shows the nearest note and how many cents sharp or flat it is, and lights the nearest string of the chosen tuning. To a screen reader it says the note and whether it is flat, in tune or sharp. Nothing is recorded.
 
-It is a port of the tuner in Stem Shovel, written to learn Foldkit. Live at <https://www.oktuner.com/>.
+It is a port of the tuner in Stem Shovel, written to learn Foldkit and moved to Effect UI, Foldkit's successor, in version 0.18.0 to learn that. Live at <https://www.oktuner.com/>.
+
+Effect UI is experimental: every module of it is marked so, and a patch release can change behaviour. This app runs on it on purpose, as a place to try it. [`EFFECT-UI.md`](./EFFECT-UI.md) has the conventions and what an upgrade involves.
 
 ## How it is built
 
+The app is two components. The root holds what belongs to the whole site, and the tuner is its child, drawn only on the tuner's page.
+
+- `src/main.ts`: the root component, `App`. Its Model is the page being shown, what can be offered for "Add to Home Screen", and whether the tuner has failed. It draws the header, the page and the footer, declares each page's title and head tags, and listens for the Router and for the browser's two install events.
+- `src/tuner.ts`: the tuner's logic, with no view: its Model, its Messages, `update`, its Commands, and the one Subscription that opens the microphone, reads it every 50 ms and closes it.
+- `src/view.ts`: the tuner's face, which gives that logic a view for the browser, and each page's title and description. The tuning picker and the two popups are Effect UI's own `Select` and `Popover`.
+- `src/route.ts`: the pages as routes: the tuner at `/`, "How to Use the Tuner" at `/how-to`, "Built with" at `/built-with`, "Privacy" at `/privacy`, and a not-found page. `src/pages.ts` lists the paths the build writes.
+- `src/page/`: the other pages. `src/header.ts` is the brand at the top and `src/footer.ts` the footer. `src/layout.ts` holds the classes of the frame they are all drawn in.
+- `src/entry.ts`: the browser's entry. It takes over the HTML the build wrote, and provides what only a browser has: the Router, storage, the microphone, and the log that reports crashes. `src/entry.server.ts` is the build's entry, which draws each page as HTML. `src/platform.ts` holds the services each of the two provides. `index.html` is the template every page is poured into.
 - `src/pitch.ts`: pitch detection (McLeod's method) and note naming. Pure.
 - `src/tuning.ts`, `src/preferences.ts`: the tunings (guitar, bass, ukulele, mandolin and banjo, and Chromatic for anything else), and the tuning and A4 saved in `localStorage`.
 - `src/intonation.ts`: the one rule for flat, in tune and sharp, and what the tuner says aloud to a screen reader: the note and its state, once they have held steady for a third of a second.
-- `src/microphone.ts`: opening and closing the microphone, reading one measurement, and closing whatever is still open when the app crashes.
+- `src/microphone.ts`: opening the microphone as a resource with a Scope, so that whatever closes the Scope closes the microphone, and reading one measurement.
 - `src/install.ts`: what the "Add to Home Screen" control can offer on this device, the rule that decides it, and the service that keeps the browser's install event until it is used.
-- `src/main.ts`: the Model, Messages, `update`, the microphone as a managed resource, three subscriptions (the 50 ms readings, and the browser's two install events), and one Mount, on the A4 field.
-- `src/entry.server.ts`: how the build writes each page as an HTML file. `src/entry.ts` is the browser's half, which takes that HTML over.
-- `src/route.ts`: the pages as routes: the tuner at `/`, "How to Use the Tuner" at `/how-to`, "Built with" at `/built-with`, "Privacy" at `/privacy`, and a not-found page.
+- `src/crash.ts`: what is shown when something fails, and how a failure is reported. A failed tuner is replaced by a panel that says the tuner has stopped and offers a link that loads the page again, while the rest of the site goes on working. A failure of the whole app shows the same panel on a screen of its own. The report is made from the runtime's own log, with the app's state at the moment of the failure.
 - `src/sentry.ts`: everything that touches the Sentry SDK. `src/instrument.ts` starts it before the rest of the app loads.
-- `src/view.ts`: what every page shares, and the tuner's face. `src/page/` holds the other pages, `src/header.ts` the brand at the top and `src/footer.ts` the footer. `src/layout.ts` holds the classes of the frame they are all drawn in.
-- `src/crash.ts`: the screen shown when the app has crashed, in place of Foldkit's own. It says the tuner has stopped and offers a link that loads the page again. It also builds the hook that reports the crash and then closes the microphone, which a crashed runtime leaves open.
 - `src/analytics.ts`: counting page views and measuring page speed on the live site. Everything that touches `@vercel/analytics` and `@vercel/speed-insights`.
-- `src/offline.ts` and `src/worker/`: working without a connection. A service worker keeps the site's own pages and files on the device. `src/worker/` is that worker, a small second program with no Foldkit or Effect in it: what is kept (`kept.ts`), what to do with a request (`decide.ts`), the work itself (`work.ts`), and the two files that wire it to the browser (`sw.ts`, and `retire.ts`, which removes it again). `scripts/offline.ts` is the build step that writes it to `/sw.js`.
+- `src/offline.ts` and `src/worker/`: working without a connection. A service worker keeps the site's own pages and files on the device. `src/worker/` is that worker, a small second program with no Effect in it: what is kept (`kept.ts`), what to do with a request (`decide.ts`), the work itself (`work.ts`), and the two files that wire it to the browser (`sw.ts`, and `retire.ts`, which removes it again). `scripts/offline.ts` is the build step that writes it to `/sw.js`.
 - `src/site.ts`: the version and the addresses the footer and the Built With page link to.
 
-The design and the implementation plan are in `docs/superpowers/`. Gotchas, and the reasons behind the less obvious choices, are in [`FINDINGS.md`](./FINDINGS.md). Planned work is in [`docs/backlog.md`](./docs/backlog.md). What the port taught, written for the next one, is in [`docs/sveltekit-to-foldkit-playbook.md`](./docs/sveltekit-to-foldkit-playbook.md).
+The designs and the implementation plans are in `docs/superpowers/`. They are the record of what was decided at the time, most of it while the app was on Foldkit, and are not brought up to date. Gotchas, and the reasons behind the less obvious choices, are in [`FINDINGS.md`](./FINDINGS.md), which also says why the app moved to Effect UI and what that took. Planned work is in [`docs/backlog.md`](./docs/backlog.md). What the first port taught, from SvelteKit to Foldkit, and what the second added, is in [`docs/sveltekit-to-foldkit-playbook.md`](./docs/sveltekit-to-foldkit-playbook.md).
 
 ## Reading the code
 
-The source is commented for someone learning Foldkit: each file opens with what it is and where it sits, and each declaration says what it does. A good order:
+The source is commented for someone learning Effect UI: each file opens with what it is and where it sits, and each declaration says what it does. A good order:
 
-1. `src/entry.ts`: how the app is handed to the Foldkit runtime in the browser. Then `src/entry.server.ts`: how the same app is drawn into HTML files by the build.
-2. `src/main.ts`: the Model, the Messages, `update`, Commands, a Mount, the managed resource and the subscriptions. Most of Foldkit is here.
-3. `src/route.ts`: routing, in one short file. Read it with the ROUTING part of the header of `main.ts`.
-4. `src/view.ts`, then `src/page/`: how the Model becomes the page, and how the page sends Messages.
-5. `src/story.test.ts` and `src/scene.test.ts`: how `update` and the view are tested. Then `src/app.runtime.test.ts`: the whole app started in a test, for what only a running runtime does (a link followed, the microphone opened and read).
-6. `src/microphone.ts`, `src/pitch.ts`, `src/intonation.ts`, `src/tuning.ts`, `src/preferences.ts`, `src/install.ts`, `src/sentry.ts`: the parts Foldkit calls into. `src/intonation.ts` is short, and shows a piece of state that had to go in the Model: what a screen reader was last told. `src/install.ts` shows the opposite, a live browser object that cannot go in the Model, kept in a service the runtime owns. Read it with ADD TO HOME SCREEN in `src/main.ts`: a browser event caught by a Subscription, a Command that waits for a person's answer, and a tagged union for what the page may offer.
-7. `src/crash.ts`: what Foldkit does when the app crashes, and what still works on a page whose runtime has stopped. `src/crash.runtime.test.ts` shows it with a runtime that really crashes.
-8. `src/offline.ts`, then `src/worker/` in the order its first file gives: a service worker, which is not a Foldkit app, written the way this one is: a pure function that decides, and plain functions that are handed the browser's objects so that they can be tested without a browser.
-9. `vite.config.ts`, `scripts/offline.ts`, `.env.schema`: the build.
+1. `src/entry.ts`: how the app is mounted in the browser, and what is provided to it there. Then `src/entry.server.ts`: how the same app is drawn into HTML files by the build.
+2. `src/tuner.ts`: a component's logic: the Model, the Messages, `update`, Commands and a Subscription that holds a live resource. Most of the architecture is here.
+3. `src/view.ts`: how the Model becomes the page, how the page sends Messages, and how the kit's components are placed and styled.
+4. `src/main.ts`, with `src/route.ts`: the root component. Routing, the document's head, a child component with its events and its failure, and a service provided to a component.
+5. `src/page/`: the pages, which are plain functions of the view builder.
+6. The tests, in four kinds. `src/tuner.story.test.ts` drives `update` alone, and ends with a check of three rules over every order of events. `src/tuner.scene.test.ts` and `src/app.scene.test.ts` drive one component through its view. `src/tuner.play.test.ts` and `src/app.play.test.ts` run the real tree on a test clock: a page left, the microphone opened and closed. `src/tuner.mount.test.ts` mounts the tuner in a document, for where the keyboard's focus goes. The header of each says what that kind can and cannot see.
+7. `src/microphone.ts`, `src/pitch.ts`, `src/intonation.ts`, `src/tuning.ts`, `src/preferences.ts`, `src/install.ts`, `src/sentry.ts`: the parts the components call into. `src/intonation.ts` is short, and shows a piece of state that had to go in the Model: what a screen reader was last told. `src/install.ts` shows the opposite, a live browser object that cannot go in the Model, kept in a service the root component provides.
+8. `src/crash.ts`: what happens when a component fails, what still works on a page after that, and how a report is made from the runtime's log. `src/crash.mount.test.ts` shows it with an app that really fails, and `src/crash.report.test.ts` shows what the report holds.
+9. `src/offline.ts`, then `src/worker/` in the order its first file gives: a service worker, which is not an Effect UI app, written the way this one is: a pure function that decides, and plain functions that are handed the browser's objects so that they can be tested without a browser.
+10. `vite.config.ts`, `index.html`, `scripts/pages.ts`, `scripts/offline.ts`, `.env.schema`: the build.
 
-[`FOLDKIT.md`](./FOLDKIT.md) is Foldkit's own guide to the architecture and its conventions.
+Effect UI's own guides come with the package: `node_modules/effect/ai-docs/src/90_ui/`, starting at `index.md`. [`EFFECT-UI.md`](./EFFECT-UI.md) is this project's summary of the architecture and its conventions, and [`AGENTS.md`](./AGENTS.md) holds the rules particular to OK Tuner.
 
 ## Commands
 
 ```bash
 bun install
-bun run dev        # http://localhost:5173
+bun run dev        # http://localhost:5173, with Effect UI's devtools in the page
 bun run test
 bun run typecheck
 bun run lint
 bun run format
-bun run build      # writes dist/client (the site, with its service worker) and dist/server
+bun run build      # writes dist/client: the site, with its service worker
 bun run preview    # serves dist/client; open /how-to/ with the trailing slash
 bun run og:image   # retakes public/og-image.png (needs 1Password access)
 bun run icons      # redraws the home-screen icons from public/favicon.svg (needs Chrome)
 ```
 
 The microphone needs a secure origin: `localhost` or HTTPS.
+
+`bun run test` runs 1,123 tests in Vitest, none of which needs a browser or a secret. `bun run lint` is oxlint, then Effect's own rules, with a warning from those counted as a failure. What only a real browser can show (layout, where the keyboard's focus lands, a real microphone, the service worker, the security policy) is checked in headless Chrome with scripts kept outside the repository: `FINDINGS.md`, "Checking the real page in headless Chrome, with and without a microphone".
+
+Vite's preview does not answer as the live site does: it gives an empty 404 at `/how-to`, where Vercel serves the page, so a reload on any page but the tuner's fails there.
+
+While the dev server runs, Effect UI's devtools show every Message and the Model before and after it, in the page and to an agent over MCP (`.mcp.json`). They are not in a build.
 
 ## Environment
 
@@ -71,7 +84,7 @@ Tests, lint and typecheck need neither.
 
 ## Privacy
 
-Three things leave the browser, and the site's Privacy page (`src/page/privacy.ts`, at `/privacy`) tells visitors about each: error reports, page-view counts, and page-speed measurements. The microphone's sound never does. The page also says what is saved on the device: the chosen tuning and reference pitch, and the site's own pages and files, kept so that it opens without a connection.
+Three things leave the browser, and the site's Privacy page (`src/page/privacy.ts`, at `/privacy`) tells visitors about each: error reports, page-view counts, and page-speed measurements. The microphone's sound never does. The page also says what is saved on the device: the chosen tuning and reference pitch, the site's own pages and files, kept so that it opens without a connection, and how far down each page was scrolled, which the tab forgets when it is closed.
 
 ## Visitor counts
 
@@ -85,12 +98,12 @@ The live site measures how fast its pages load and respond with [Vercel Speed In
 
 Errors go to [Sentry](https://sentry.io), and nothing else goes there:
 
-- A crash (through Foldkit's `crash.report` hook) and any uncaught error. The visitor is shown the crash screen (`src/crash.ts`), which says nothing about the report: it cannot know whether one was sent.
-- A microphone that fails to open for a reason the app does not know. `update` returns a `ReportProblem` Command for it. A refused permission, an unsupported browser, no microphone, a microphone in use elsewhere, and a microphone unplugged mid-session are not reported: each gets a plain sentence on the page.
+- A component that fails, and any uncaught error. Effect UI has no hook for a failure, so the report is made from the runtime's log (`reportingLog` in `src/crash.ts`): the error, the app's state, and the Message that led to it. The visitor is shown a panel (`src/crash.ts`) that says nothing about the report: it cannot know whether one was sent.
+- A microphone that fails to open for a reason the app does not know. The tuner's `update` issues a `ReportProblem` Command for it. A refused permission, an unsupported browser, no microphone, a microphone in use elsewhere, and a microphone unplugged mid-session are not reported: each gets a plain sentence on the page.
 
 A visit where nothing goes wrong sends Sentry nothing. There is no session tracking, tracing or replay, no cookies or user identifiers, and the SDK is told not to record the IP address. Refusing the microphone and blocking site storage are choices, not errors, and are not reported.
 
-An error report does carry the page URL, the browser's locale and timezone, and the clicks and console lines just before it. Sentry also adds an approximate location (country, sometimes a city) on its side, although it stores no IP address.
+An error report does carry the page URL, the browser's locale and timezone, and the clicks and console lines just before it. A report of a failed component also carries the app's state: which page, the tuner's state and reading, the tuning and reference pitch, and which popups were open. Sentry also adds an approximate location (country, sometimes a city) on its side, although it stores no IP address.
 
 Reports are sent only from the project's own hosts, listed in `src/sentry.ts`, and tagged `production` or `development` by hostname: the live site and the project's dev server. A fork, a Vercel preview, or `bun run dev` on `localhost`, reports nothing. The Sentry project's Allowed Domains setting holds the same hosts, so Sentry drops a report from anywhere else.
 
@@ -100,7 +113,7 @@ Reports are sent only from the project's own hosts, listed in `src/sentry.ts`, a
 
 ## Search engines and link previews
 
-The live site is public. Each page has a canonical address, a description and Open Graph tags, written into its HTML by `src/entry.server.ts`; `public/sitemap.xml` and `public/robots.txt` are served as they are. The preview picture, `public/og-image.png`, is a screenshot of the home page taken through [Browserless](https://www.browserless.io) by `bun run og:image`. Only `www.oktuner.com` is indexed: `vercel.json` marks every other host `noindex`, and sets the Content Security Policy and the other security headers.
+The live site is public. Each page has a canonical address, a description and Open Graph tags, declared by the root component (`head` in `src/main.ts`) and written into its HTML by the build; `public/sitemap.xml` and `public/robots.txt` are served as they are. The preview picture, `public/og-image.png`, is a screenshot of the home page taken through [Browserless](https://www.browserless.io) by `bun run og:image`. Only `www.oktuner.com` is indexed: `vercel.json` marks every other host `noindex`, and sets the Content Security Policy and the other security headers.
 
 ## Home screen
 

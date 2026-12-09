@@ -2,7 +2,9 @@
 
 Written 2026-12-02, after OK Tuner. For whoever does the next one, person or agent.
 
-**Read this first (2026-12-05): Foldkit has a successor.** Foldkit 0.x now gets critical fixes only, and new work is meant for Effect UI, which ships inside the `effect` package. The ideas in this playbook carry over. The API does not. "Foldkit became Effect UI", near the end, says what was tried and what to choose today.
+**Read this first (updated 2026-12-09): Foldkit has a successor, and OK Tuner now runs on it.** Foldkit 0.x gets critical fixes only, and new work is meant for Effect UI, which ships inside the `effect` package. OK Tuner was ported to it as a spike on 2026-12-04. The decision that day was to wait. On 2026-12-09 Kevin reversed it, and the port was finished for production as version 0.18.0. The ideas in this playbook carry over. The API does not: where a section below names a Foldkit API, it describes the app as it was up to 0.17.0. "Foldkit became Effect UI", near the end, says what was tried, what finishing took, and what to choose today.
+
+The file keeps its name, though it is now about two ports: SvelteKit to Foldkit, and Foldkit to Effect UI.
 
 ## What this rests on
 
@@ -376,13 +378,13 @@ And one about weight. The 112 kB is paid once per visit for the framework and Ef
 
 Two days after this playbook was written, its framework changed under it.
 
-**What happened.** Foldkit's author joined the Effect team (announced 2026-11-19). Since 2026-11-30 Foldkit's own site says not to start new projects on Foldkit 0.x, which gets critical fixes until an upgrade guide exists. Its successor, Effect UI, shipped inside the `effect` package in version 4.2.0 on 2026-12-02: `effect/ui`, `effect/ui/html`, `effect/ui/kit`, `effect/ui/testing`. Every module is marked unstable. There is no upgrade guide and no codemod. Foldkit asks for `effect ~4.1.0`, so the two cannot be installed together: an app on Foldkit holds its Effect at 4.1.
+**What happened.** Foldkit's author joined the Effect team (announced 2026-11-19). Since 2026-11-30 Foldkit's own site says not to start new projects on Foldkit 0.x, which gets critical fixes until an upgrade guide exists. Its successor, Effect UI, shipped inside the `effect` package in version 4.2.0 on 2026-12-02: `effect/ui`, `effect/ui/html`, `effect/ui/kit`, `effect/ui/testing`. Every module was marked unstable, and since 4.2.1 is marked experimental. There is no upgrade guide and no codemod. Foldkit asks for `effect ~4.1.0`, so the two cannot be installed together: an app on Foldkit holds its Effect at 4.1.
 
 Its documentation is in the package, written for agents: `node_modules/effect/ai-docs/src/90_ui/`. Read that, not a web page: the site still said "not on npm" two days after it was.
 
 ### OK Tuner was ported to it, as a spike
 
-On 2026-12-04, on a local branch that was never pushed, `spike/effect-ui`. The whole site: the tuner, four pages, prerendering with hydration, the crash handling, the service worker's build step unchanged. 768 tests, type check and lint passing. In headless Chrome it read the test tone and closed the microphone on Off and on leaving the page. Nothing was deployed.
+On 2026-12-04, on a local branch, `spike/effect-ui`, which five days later became the start of the real port (next section but one). What follows in this section is the spike as it stood that day. Where the finished port differs, "From spike to production" says so. The whole site: the tuner, four pages, prerendering with hydration, the crash handling, the service worker's build step unchanged. 768 tests, type check and lint passing. In headless Chrome it read the test tone and closed the microphone on Off and on leaving the page. Nothing was deployed.
 
 |                                     | Foldkit (`main`)    | Effect UI (spike)                               |
 | ----------------------------------- | ------------------- | ----------------------------------------------- |
@@ -415,10 +417,64 @@ On 2026-12-04, on a local branch that was never pushed, `spike/effect-ui`. The w
 
 **The decision, 2026-12-04: wait.** Nothing in OK Tuner needs what only Effect UI has, Foldkit 0.x still gets critical fixes, and the framework was two days old. The branch is the head start. Port when one of these is true: an upgrade guide exists; the kit has a Listbox, or a person with a screen reader accepts the combobox; there is a public hook for unhandled failures.
 
+**Reversed, 2026-12-09.** Kevin: "This app is meant to test new technologies anyway, and FoldKit is permanently retired, so Effect UI is where we're heading. So let's bring it to production and learn from it." None of the three conditions had been met. The recommendation to wait had treated OK Tuner as a product to be left undisturbed. Its owner treats it as the place where a new thing is tried first, and for such an app waiting learns nothing. Both readings are sound. Which one applies is the owner's to say, and it is worth asking before recommending.
+
+### From spike to production
+
+The spike took an agent about an hour and eight commits. Finishing it took a day, 2026-12-09: twenty-three more commits and three merges, from workstreams run side by side (tests; accessibility and the keyboard; what is sent, stored and served; then the comments and the documents). The port is version 0.18.0.
+
+**A spike proves that the app can be written on the framework. Production asks what everyone else sees:** a visitor with a keyboard, a screen reader, a crawler, Sentry, the browser's storage, a phone that is offline. Every difference that mattered was found there, and none by the spike's own tests.
+
+**What the spike left undone, and what closing it took:**
+
+- **About 300 tests.** The spike's suite had 768 tests against `main`'s 1,072, and nobody knew which 300 were missing. Closing it meant a table with a row for every test on `main`: 293 were written again, 742 were already protected by a test the port had (most of them the tests of the pure modules, which did not change), and 37 test something that no longer exists. The suite is 1,123 tests. The table found two real faults in the port: a note left open with nothing to close it, because its control belongs to one component and the reason for closing it to another, and a Tab key that no longer did what it did. The first was a bug. The second was a difference to decide.
+- **Every browser check.** The spike had seen a tone read and the microphone close. The app had its browser scripts from its Foldkit days: the screen-reader walk, layout at each width, the picker and the menu while off, Add to Home Screen, the offline worker, a forced crash. A few more were written: the keyboard on each page, the picker's keys, addresses, hydration, what is stored. Each was run on `main` and on the port, and every difference was either fixed or written down with a judgement. That is the method to copy: **the old build is the specification, and the scripts are how it is read.** A script that needed changing to pass on the port said at its top what was changed and why.
+- **What those checks found,** none of which a test would have shown:
+  - The picker's name was read twice, because a combobox is named from outside and a button from inside.
+  - A nameless group stood round each open popup, in Chrome's accessibility tree.
+  - A failed tuner left the page with two first-level headings, and the keyboard's focus on an element that had gone.
+  - An address with a trailing slash lost its query string, campaign parameters included.
+  - A crash report arrived with no Model and no Message.
+  - The Router kept scroll positions in session storage, and a copy of the Model in the history entry. The Privacy page promises to say what is saved, and said nothing of either.
+- **An upgrade in the middle.** `effect` went from 4.2.0 to 4.2.1 between the spike and the finish, a patch release, and changed four things the app could feel: how one malformed address is read, which keys the picker takes, when a popup closes, and which lint rule fires. Two of the four were found only by the keyboard walk.
+- **Three decisions that a spike can skip and a release cannot.** Whether the framework may save scroll positions, with a sentence on the Privacy page to say so (yes). Whether a Tab key that behaves differently is a bug or the new behaviour (the new behaviour). Whether the site says what it is built with (yes: "Built with Effect UI").
+- **The devtools.** Installed in the spike and never run. Run for real, they turned out to want the same one service as the crash reporter, and the two had to be combined.
+- **The comments and the documents.** The source is commented for teaching and every comment about the framework was about Foldkit. `FOLDKIT.md` gave way to `EFFECT-UI.md`, the vendored copy of Foldkit's source went, and `FINDINGS.md` has a line under each of the 84 entries that the port touched, saying whether it still holds, and 20 new entries.
+
+**What changed in the spike's own lists.** Of "what got worse, or is missing", above:
+
+- **No Listbox:** still none. The picker is a combobox, its name is fixed, and nobody has heard it with a screen reader. That is the first thing to do after release.
+- **No lint plugin:** still none.
+- **No hook for an unhandled failure:** still none, and no longer needed. The runtime writes what it does to a log service, and a log of our own makes the whole report from it, Model and Message included.
+- **The router rewrites the address:** it does. The app now makes the same rewrite first and keeps the query string, so the router finds nothing to drop.
+- **The router restores a component's Model on Back:** switched off for the whole app, with the tuner's own switch kept as a second lock.
+- **A Layer that fails to build fails its component:** unchanged, and handled where the Layer is made.
+- **The script:** 553 kB and 193 kB gzipped, against `main`'s 530 kB and 170 kB. On the wire a first visit is 13% more.
+
+And one of "what got better" changed on 4.2.1: Tab in a popup is still the browser's own, and the kit now closes a popup that focus has left.
+
+|                             | Spike, 2026-12-04      | 0.18.0, 2026-12-09                             |
+| --------------------------- | ---------------------- | ---------------------------------------------- |
+| `effect`                    | 4.2.0                  | 4.2.1                                          |
+| Tests                       | 768                    | 1,123, with every test on `main` accounted for |
+| Script                      | 533 kB, 184 kB gzip    | 553 kB, 193 kB gzip                            |
+| Browser checks run          | a tone, the microphone | every script run on `main`, on both builds     |
+| axe-core, twelve screens    | not run                | no finding (`main`: one, on two screens)       |
+| Crash report                | the error, rebuilt     | the error, the Model and the Message           |
+| Saved in the browser, known | not looked at          | looked at, and on the Privacy page             |
+| Heard with a screen reader  | no                     | no                                             |
+
+The detail is in `FINDINGS.md`, under "Effect UI".
+
 ### What to choose for the next port
 
-- **A new standalone app:** Effect UI, knowing it is unstable. Starting on Foldkit 0.x now means a port later, and Foldkit's authors say so themselves.
-- **An existing Foldkit app with nothing pressing:** stay, and port when the guide exists. The port is a week's careful work for a person and was an hour for an agent with the package's own documents, plus the tests it did not carry over.
+Corrected on 2026-12-09, after the port was finished.
+
+- **A new standalone app:** Effect UI, knowing it is experimental. Pin `effect` to an exact version, and treat every upgrade, a patch included, as a change to walk through in a browser. Starting on Foldkit 0.x now means a port later, and Foldkit's authors say so themselves.
+- **An existing Foldkit app that is somebody's product, with nothing pressing:** the advice of 2026-12-04 stands. Stay, and port when the guide exists or when the app needs an `effect` newer than 4.1.
+- **An existing Foldkit app that exists to learn from:** port now. That is what OK Tuner did. Ask the owner which kind of app it is before recommending either.
+- **What a port costs, now that one is finished.** The translation was an hour for an agent with the package's own documents. The finish was a day of several agents' work, and it is not optional: it is where every fault a visitor would have met was found. One thing is still owed that no agent can do, an hour of a person with a screen reader. The earlier figure here, "an hour, plus the tests it did not carry over", was the spike's and was too low by most of the work.
+- **The order that worked for the finish:** account for every test of the old app; run every browser check on both builds and list each difference; look at what the new framework stores and sends that nobody asked it to; walk the keyboard at a person's pace; then the comments and the documents.
 - **A feature embedded in another framework's page** (the pattern under "Embedding, not moving"): Effect UI, by the measurements in the next section, once it has settled enough to trust. Keep the bridge: it is what made the change cheap.
 
 Everything above it in this playbook still applies to either framework: how to read the Svelte source, the tagged union for state, the order of work, how it was checked, the habits. Where it names a Foldkit API, look up the Effect UI one in `ai-docs/src/90_ui/`: the mapping the spike made had 32 rows and none was "cannot be done".
@@ -472,3 +528,11 @@ Foldkit could not leave its renderer out of a program that draws nothing. Effect
 - [ ] Looked at 320 pixels wide, with the keyboard alone, and in Chrome's accessibility tree.
 - [ ] What a person must check on a real device is listed, and reported as untried until tried.
 - [ ] `AGENTS.md`, `FINDINGS.md` and the backlog exist and were kept up in every change.
+
+For a move from Foldkit to Effect UI, add ("From spike to production", above):
+
+- [ ] Every test of the old app accounted for: written again, already covered, or about something that no longer exists.
+- [ ] Every browser check run on the old build and on the new, and each difference fixed or written down with a judgement.
+- [ ] What the browser holds looked at on the new build: session storage, local storage, the history entry's state, cookies. The Privacy page still true.
+- [ ] `effect` pinned to an exact version, and what an upgrade must be walked through written down.
+- [ ] What nobody has heard with a screen reader listed, for a person to try.
