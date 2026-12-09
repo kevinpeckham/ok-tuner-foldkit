@@ -356,6 +356,11 @@ const listbox = HtmlLocator.role('listbox')
 const options = HtmlLocator.role('option')
 const option = (name: string) => HtmlLocator.role('option', { name })
 
+// `Locator.text(string, { exact: true })` finds the innermost element whose
+// whole text is the string. (Without `exact` it finds the innermost element
+// whose text contains the string.)
+const shows = (text: string) => Locator.text(text, { exact: true })
+
 // `Locator.attr(name, value?)` finds elements by an attribute. It is the
 // fallback for an element with no role, label or text to go by: the view
 // gives such elements a `data-` attribute for a test to find.
@@ -842,13 +847,11 @@ describe('the power button under a pointer', () => {
 
 // The tuner's screen: the note, the line under it, the needle and the level.
 describe('screen', () => {
-  // `Locator.text(string)` finds the innermost element whose text is exactly
-  // the string.
   test('an in-tune A2 on standard tuning', () => {
     const s = from(hearing(110, 3))
     s.expect(note)
       .toHaveText('A2')
-      .expect(Locator.text('110.0 Hz · +3 cents · in tune'))
+      .expect(shows('110.0 Hz · +3 cents · in tune'))
       .toExist()
       .expect(litString)
       .toHaveCount(1)
@@ -863,7 +866,7 @@ describe('screen', () => {
     [-5, '440.0 Hz · -5 cents · in tune'],
     [0, '440.0 Hz · 0 cents · in tune'],
   ])('needle %d reads "%s"', (needleCents, detail) => {
-    from(hearing(440, needleCents)).expect(Locator.text(detail)).toExist()
+    from(hearing(440, needleCents)).expect(shows(detail)).toExist()
   })
 
   // IN TUNE, AT THE EDGE
@@ -892,7 +895,7 @@ describe('screen', () => {
     'needle %d reads "%s", and the colours agree',
     (needleCents, ending, isInTune) => {
       const s = from(hearing(440, needleCents))
-      s.expect(Locator.text(`440.0 Hz · ${ending}`)).toExist()
+      s.expect(shows(`440.0 Hz · ${ending}`)).toExist()
       const marker = classesOf(s, needleMarker)
       const chip = classesOf(s, litChipFace)
       if (isInTune) {
@@ -968,6 +971,34 @@ describe('screen', () => {
       )
       .expect(note)
       .toHaveText('A2')
+  })
+})
+
+// The paragraph under the tuner that says what the site is. It is the only
+// plain sentence on the tuner's page, and it is what a search engine prints
+// under the site's name.
+describe('the sentences about the site', () => {
+  const sentences = Locator.text(
+    'OK Tuner is a free chromatic instrument tuner that works in the browser.',
+  )
+
+  test('the page says what it is', () => {
+    from(offModel)
+      .expect(sentences)
+      .toHaveText(
+        /OK Tuner is a free chromatic instrument tuner that works in the browser\. Designed for guitar, bass, ukulele and other stringed instruments\./,
+      )
+  })
+
+  // On a phone there is no room for them beside the tuner, so they are
+  // drawn off screen (`sr-only`) and brought back from the `sm` width up.
+  // Off screen and not `hidden`: a hidden paragraph is not read out, and
+  // the sentences are for a screen reader's user as much as anyone.
+  test('they are in the page at every width, and shown from the sm width up', () => {
+    const classes = classesOf(from(offModel), sentences)
+    expect(classes).toContain('sr-only')
+    expect(classes).toContain('sm:not-sr-only')
+    expect(classes).not.toContain('hidden')
   })
 })
 
@@ -1048,7 +1079,7 @@ describe('strings', () => {
       .toHaveText(/Chromatic: Any Instrument/)
       .expect(note)
       .toHaveText('A2')
-      .expect(Locator.text('110.0 Hz · 0 cents · in tune'))
+      .expect(shows('110.0 Hz · 0 cents · in tune'))
       .toExist()
       .expect(stringsList)
       .toBeAbsent()
@@ -1129,7 +1160,7 @@ describe('what a screen reader is told', () => {
   // (`src/intonation.ts`), and the view only prints what it decided.
   test('the region says nothing until the Model says so, whatever the screen shows', () => {
     from(hearing(440, 12))
-      .expect(Locator.text('440.0 Hz · +12 cents · sharp'))
+      .expect(shows('440.0 Hz · +12 cents · sharp'))
       .toExist()
       .expect(announcement)
       .toHaveText('')
@@ -1672,7 +1703,7 @@ describe('controls', () => {
   // the narrow default (FINDINGS.md, "320 pixels").
   test('below 360 pixels a label wraps and the chips and the small type are smaller, and from there up nothing changes', () => {
     const s = from(hearing(110, 0))
-    expect(classesOf(s, Locator.text('110.0 Hz · 0 cents · in tune'))).toEqual(
+    expect(classesOf(s, shows('110.0 Hz · 0 cents · in tune'))).toEqual(
       expect.arrayContaining([
         'whitespace-nowrap',
         'text-[12px]',
@@ -1687,14 +1718,14 @@ describe('controls', () => {
     )
     const pickerLabel = classesOf(
       s,
-      Locator.text('Guitar - Standard').pipe(Locator.inside(picker)),
+      shows('Guitar - Standard').pipe(Locator.inside(picker)),
     )
     expect(pickerLabel).toContain('min-[360px]:truncate')
     expect(pickerLabel).not.toContain('truncate')
 
     const optionLabel = classesOf(
       openTuningList(s),
-      Locator.text('Chromatic: Any Instrument').pipe(Locator.inside(listbox)),
+      shows('Chromatic: Any Instrument').pipe(Locator.inside(listbox)),
     )
     expect(optionLabel).toContain('min-[360px]:truncate')
     expect(optionLabel).not.toContain('truncate')
@@ -1976,7 +2007,7 @@ describe('add to home screen', () => {
         'Tap Add.',
       ])
       s.expect(
-        Locator.text(
+        shows(
           'If Add to Home Screen is not in the list, look under Edit Actions at its end, or open this page in Safari.',
         ).pipe(Locator.inside(installNote)),
       ).toExist()
