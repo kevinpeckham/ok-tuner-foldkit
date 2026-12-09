@@ -26,7 +26,7 @@ import {
   Router,
   UiSchema,
 } from 'effect/ui'
-import { Html } from 'effect/ui/html'
+import { Html, HtmlCommand } from 'effect/ui/html'
 import { HtmlLocator, HtmlPlay } from 'effect/ui/html/testing'
 import { Locator, TestHost } from 'effect/ui/testing'
 
@@ -523,7 +523,7 @@ describe('reportingLog, on the app', () => {
   )
 
   it.effect(
-    'the root is told of the failed tuner and runs no Command of its own to report it',
+    'the root is told of the failed tuner and runs no Command of its own to report it, only the focus',
     () =>
       Effect.gen(function* () {
         const play = yield* HtmlPlay.make(App, Router.props(AppRoute))
@@ -536,7 +536,9 @@ describe('reportingLog, on the app', () => {
         yield* play.expect(alert).toHaveText(/The tuner has stopped/)
 
         // One report is made, by the log. A Command of the root's that
-        // reported too would make it two.
+        // reported too would make it two. The root does run one Command
+        // then, which moves the focus to the panel's heading
+        // (`HtmlCommand.Focus`), and that is the whole list.
         const entries = play.root.log()
         const failedAt = entries.findIndex(entry => entry._tag === 'Failed')
         const rootCommandsAfter = entries
@@ -547,7 +549,12 @@ describe('reportingLog, on the app', () => {
               'path' in entry &&
               entry.path === APP_PATH,
           )
-        assert.deepStrictEqual(rootCommandsAfter, [])
+        assert.deepStrictEqual(
+          rootCommandsAfter.map(entry =>
+            entry._tag === 'CommandStarted' ? entry.name : undefined,
+          ),
+          [HtmlCommand.Focus.name],
+        )
       }).pipe(Effect.provide(platformAt('/'))),
   )
 })

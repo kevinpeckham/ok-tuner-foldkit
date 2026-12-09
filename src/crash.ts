@@ -25,7 +25,7 @@ import { type Html } from 'effect/ui/html'
 
 import * as Header from './header'
 import { COLUMN_CLASS, MAIN_CLASS, PAGE_CLASS } from './layout'
-import { LINK_CLASS, tokens } from './page/link'
+import { LINK_CLASS, pageHeading, tokens } from './page/link'
 import { ISSUES_URL, VERSION } from './site'
 
 const HEADING = 'The tuner has stopped'
@@ -41,6 +41,8 @@ const SAME_PAGE = ''
 const RELOAD_CLASS =
   'inline-block rounded-md border border-slate-300 px-4 py-2 font-semibold text-slate-50 hover:border-white hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-white'
 
+const HEADING_CLASS = 'mt-8 font-semibold text-slate-50'
+
 // Every link here carries `target="_top"`: the browser Router leaves a link
 // with a `target` to the browser, so each is a full page load.
 const TOP = '_top'
@@ -48,12 +50,21 @@ const TOP = '_top'
 // What the screen says: the alert, the way out, where to tell us, the
 // version. Drawn inside the page's frame when the tuner alone has failed
 // (`panel`), and inside a frame of its own when the root has (`view`).
-export const panel = <M>(h: Html.H<M>) =>
+//
+// `heading` says which `<h1>` the heading is written into. `'page'` is the
+// page's heading (`pageHeading` in src/page/link.ts), which can take the
+// focus: the root asks for it when the tuner alone has failed, because it
+// then moves the focus there (`FailedTuner` in src/main.ts). `'plain'` is an
+// `<h1>` and nothing more, for when the root itself has failed and nothing
+// is left to move the focus.
+export const panel = <M>(h: Html.H<M>, heading: 'plain' | 'page' = 'plain') =>
   h.div(
     h.div
       .attr('role', 'alert')
       .children(
-        h.h1.class('mt-8 font-semibold text-slate-50').children(HEADING),
+        (heading === 'page' ? pageHeading(h) : h.h1())
+          .class(HEADING_CLASS)
+          .children(HEADING),
         h.p.class('mt-3 text-slate-200').children(EXPLANATION),
       ),
     h.p

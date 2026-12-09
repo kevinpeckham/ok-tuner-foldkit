@@ -25,6 +25,7 @@
 // and one reading: `Scene.children(view)` lists the children a view places,
 // with the props each was given.
 import { Cause } from 'effect'
+import { HtmlCommand } from 'effect/ui/html'
 import { HtmlLocator, HtmlScene } from 'effect/ui/html/testing'
 import { Locator, Scene } from 'effect/ui/testing'
 import { describe, expect, test } from 'vitest'
@@ -413,12 +414,14 @@ describe('a failed tuner', () => {
       Cause.die(new Error('the reading threw')),
     )
 
-  test('the panel is drawn in the tuner’s place, and the root issues no Command', () => {
-    const s = failing()
-    // Nothing is pending: were the root to report the failure too, with a
-    // Command of its own, Sentry would be sent the same failure twice.
-    expect(s.pending).toHaveLength(0)
-    s.expect(HtmlLocator.role('alert'))
+  test('the panel is drawn in the tuner’s place, and the root’s one Command is the focus', () => {
+    // `expectExact` passes only if this is the one Command pending. Were
+    // the root to report the failure too, with a Command of its own, Sentry
+    // would be sent the same failure twice.
+    failing()
+      .expectExact(HtmlCommand.Focus)
+      .resolve(HtmlCommand.Focus, { found: true })
+      .expect(HtmlLocator.role('alert'))
       .toHaveText(/The tuner has stopped.*Reloading the page starts it again\./)
       .expect(link('Reload the page'))
       .toHaveAttribute('href', '')
@@ -426,17 +429,21 @@ describe('a failed tuner', () => {
 
   // Two first-level headings would be one too many: the panel's heading
   // names what happened, so the page's own heading, the word "Tuner", is
-  // left out while the panel shows.
+  // left out while the panel shows. The panel's heading takes its place in
+  // full: it carries the id and the `tabindex` of a page's heading, so that
+  // the focus can be put on it (`src/main.story.test.ts`, "a failed
+  // tuner").
   test('the rest of the page is still there, the header and the footer, with the panel’s heading as the one heading', () => {
     failing()
+      .resolve(HtmlCommand.Focus, { found: true })
       .expect(link('OK Tuner').pipe(Locator.inside(HtmlLocator.role('banner'))))
       .toHaveAttribute('href', '/')
-      .expect(Locator.attr('id', PAGE_HEADING_ID))
-      .toHaveCount(0)
       .expect(HtmlLocator.role('heading', { level: 1 }))
       .toHaveCount(1)
-      .expect(HtmlLocator.role('heading', { level: 1 }))
+      .expect(Locator.attr('id', PAGE_HEADING_ID))
       .toHaveText('The tuner has stopped')
+      .expect(Locator.attr('id', PAGE_HEADING_ID))
+      .toHaveAttribute('tabindex', '-1')
       .expect(
         link('Privacy').pipe(Locator.inside(HtmlLocator.role('contentinfo'))),
       )

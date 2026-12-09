@@ -442,17 +442,29 @@ describe('add to home screen', () => {
 
 // The tuner's `update` or view threw. The runtime has already stopped the
 // tuner and drawn its fallback (`src/app.scene.test.ts`, "a failed tuner");
-// the root is told with `FailedTuner`, reports it once, and says so in the
-// title, which is what a person with the tab in the background sees.
+// the root is told with `FailedTuner`, and says so in the title, which is
+// what a person with the tab in the background sees. It also moves the
+// keyboard's focus to the panel's heading.
 describe('a failed tuner', () => {
   const failed = AppMessage.FailedTuner()
 
-  // PLATFORM: the report is not this component's to make. The runtime's own
-  // record of the failure is what reports it, with the Model and the Message
-  // (src/crash.report.test.ts). A Story fails on a Command that nobody
-  // settled, so this test also shows that the root issues none.
-  test('the title says the tuner has stopped, and the root runs no Command for it', () => {
-    const s = on(AppRoute.Tuner()).send(failed)
+  // The report is not this component's to make. The runtime's own record of
+  // the failure is what reports it, with the Model and the Message
+  // (src/crash.report.test.ts). `expectExact` fails on any other Command, so
+  // this test also shows that the root issues no report of its own.
+  //
+  // The one Command is the focus. A failed tuner is taken off the page, and
+  // the control the keyboard was on, most likely On / Off, goes with it. A
+  // browser then has no focused element, and where the next Tab lands is the
+  // browser's guess: Chrome went on to the footer, past "Reload the page".
+  // So the focus is put on the panel's heading, as it is put on a new page's
+  // heading, and Tab goes on from there to the panel's two links.
+  test('the title says the tuner has stopped, and the focus goes to the panel’s heading', () => {
+    const s = on(AppRoute.Tuner()).send(failed).expectExact(HtmlCommand.Focus)
+    expect(s.pending[0]?.command.args).toMatchObject({
+      options: { preventScroll: true },
+    })
+    s.resolve(HtmlCommand.Focus, { found: true })
     expect(s.model.hasTunerFailed).toBe(true)
     expect(
       Story.head(AppNoDeps, s.model, { route: AppRoute.Tuner() }),
@@ -465,6 +477,7 @@ describe('a failed tuner', () => {
   test('another page clears it', () => {
     const s = on(AppRoute.Tuner())
       .send(failed)
+      .resolve(HtmlCommand.Focus, { found: true })
       .send(AppMessage.ChangedRoute({ route: AppRoute.Privacy() }))
       .resolve(HtmlCommand.Focus, { found: true })
     expect(s.model.hasTunerFailed).toBe(false)

@@ -170,8 +170,16 @@ export const AppNoDeps = Html.component({
 
     // The runtime has already closed the failed tuner, which released the
     // microphone, drawn its fallback and recorded the failure, which is
-    // what reports it. What is left is to say so in the title.
-    FailedTuner: $ => $.evolve({ hasTunerFailed: true }),
+    // what reports it. What is left is to say so in the title, and to give
+    // the keyboard somewhere to be: the control it was on has left the page
+    // with the tuner, so the focus goes to the panel's heading, which is
+    // drawn with the page heading's ref (the `fallback` in the view below).
+    FailedTuner: $ =>
+      $.evolve({ hasTunerFailed: true }).run(
+        HtmlCommand.focus(PageHeading, () => Component.noop, {
+          preventScroll: true,
+        }),
+      ),
   },
 
   subscriptions: ({ model }) => [
@@ -245,7 +253,7 @@ export const AppNoDeps = Html.component({
                   // Every child is a failure boundary. A failed tuner shows
                   // the crash panel in its place and tells this component.
                   onFailure: () => AppMessage.FailedTuner(),
-                  fallback: () => Crash.panel(h),
+                  fallback: () => Crash.panel(h, 'page'),
                 }),
               ),
             HowTo: () => HowTo.view(h),
