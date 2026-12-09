@@ -93,7 +93,7 @@
 // by its fallback, and focus has to be handed to it". Tested in
 // src/crash.scene.test.ts, src/crash.mount.test.ts and
 // src/crash.report.test.ts.
-import { Cause, Option } from 'effect'
+import { Cause, Option, pipe } from 'effect'
 import { type MessageLog } from 'effect/ui'
 import { type Html } from 'effect/ui/html'
 
@@ -307,7 +307,15 @@ type Mounted = Readonly<{
 // A Message that a failure could still be traced to, and how many things
 // could: its component, while this is the last Message it took, and each
 // Command its `update` started that has not ended.
-type Kept = Readonly<{ instance: number; message: unknown; holders: number }>
+type Kept = Readonly<{
+  instance: number
+  message: unknown
+  holders: number
+  // The fact this `update` followed from: its own entry's number when its
+  // Message came from outside the tree, and otherwise the number of the
+  // entry the chain began with.
+  fact: number
+}>
 
 // Sentry wants an Error. JavaScript lets anything be thrown. `String` here
 // is the global function: this file does not import Effect's module of the
@@ -365,6 +373,20 @@ export const reportingLog = (
       held => held.message,
     )
 
+  // The last Message the instance handled, if handling it was part of the
+  // chain that began with `fact`.
+  const ownMessageIn = (
+    instance: number,
+    fact: number | undefined,
+  ): Option.Option<unknown> =>
+    pipe(
+      Option.fromNullishOr(mounted.get(instance)),
+      Option.flatMap(({ maybeLastUpdate }) => maybeLastUpdate),
+      Option.flatMap(seq => Option.fromNullishOr(kept.get(seq))),
+      Option.filter(held => held.fact === fact),
+      Option.map(held => held.message),
+    )
+
   // Which Message a failure is traced to. `failed.in` says what code threw
   // or failed: `'update'`, `'view'`, `'command'`, `'subscription'` and
   // others.
@@ -386,12 +408,25 @@ export const reportingLog = (
       case 'command': {
         return messageAt(failed.issued?.seq)
       }
-      // `causedBy` is the entry that made the component need drawing again:
-      // its own last `update`, or its parent's when it was the props that
-      // changed.
+      // A view fails because the component had to be drawn again, and
+      // `causedBy` names the fact that began with: an entry from outside
+      // the tree, however many steps lie between it and this draw. That
+      // entry can belong to another component. A click inside a child that
+      // the child reports with an event is the child's entry, and this
+      // component's own `update`, which took the event, only follows from
+      // it.
+      //
+      // So the component's own last Message is looked at first, and used
+      // if it belongs to the same chain: it is the fact itself, or it
+      // followed from it. Otherwise the draw came from somewhere else,
+      // most often a parent's new props, and the fact's own Message is the
+      // nearest there is.
       case 'view':
       case 'head': {
-        return messageAt(failed.causedBy)
+        return Option.orElse(
+          ownMessageIn(failed.instance, failed.causedBy),
+          () => messageAt(failed.causedBy),
+        )
       }
       default: {
         return Option.none()
@@ -427,6 +462,7 @@ export const reportingLog = (
           instance: entry.instance,
           message: entry.message,
           holders: 1 + entry.commands.length,
+          fact: entry.causedBy ?? entry.seq,
         })
         mounted.set(entry.instance, {
           path: entry.path,

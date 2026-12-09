@@ -133,6 +133,58 @@ const Holder = Html.component({
     ),
 })
 
+// Three more, for a failure that begins in a child: a knob that tells its
+// parent it was turned, a dial whose view cannot draw a turned knob, and a
+// holder that draws something in the dial's place.
+const KnobMessage = UiSchema.TaggedEnum({ ClickedKnob: {} })
+const KnobEvents = UiSchema.TaggedEnum({ Turned: {} })
+
+const Knob = Html.component({
+  name: 'Knob',
+  model: Schema.Struct({}),
+  message: KnobMessage,
+  events: KnobEvents,
+}).make({
+  init: () => ({}),
+  update: { ClickedKnob: $ => $.emit(KnobEvents.Turned()) },
+  view: h => h.button.on('click', KnobMessage.ClickedKnob()).children('Turn'),
+})
+
+const DialMessage = UiSchema.TaggedEnum({ TurnedKnob: {} })
+
+const Dial = Html.component({
+  name: 'Dial',
+  model: Schema.Struct({ isTurned: Schema.Boolean }),
+  message: DialMessage,
+}).make({
+  init: () => ({ isTurned: false }),
+  update: { TurnedKnob: $ => $.evolve({ isTurned: true }) },
+  view: (h, model) => {
+    if (model.isTurned) {
+      throw new TypeError('the dial could not be drawn')
+    }
+    return h.div(
+      Knob(h, { onEmit: { Turned: () => DialMessage.TurnedKnob() } }),
+    )
+  },
+})
+
+const DialHolder = Html.component({
+  name: 'DialHolder',
+  model: Schema.Struct({}),
+  message: UiSchema.TaggedEnum({ FailedDial: {} }),
+}).make({
+  init: () => ({}),
+  update: { FailedDial: $ => $.model },
+  view: h =>
+    h.div(
+      Dial(h, {
+        onFailure: () => ({ _tag: 'FailedDial' as const }),
+        fallback: () => h.p.attr('role', 'alert').children('The dial failed'),
+      }),
+    ),
+})
+
 const button = (name: string) => HtmlLocator.role('button', { name })
 const alert = HtmlLocator.role('alert')
 
@@ -188,6 +240,37 @@ describe('reportingLog, on two small components', () => {
         assert.deepStrictEqual(
           report?.message,
           Option.some(BombMessage.ClickedViewBomb()),
+        )
+      }).pipe(Effect.provide(TestHost.layer())),
+  )
+
+  // A view can fail because of something that began in another component.
+  // Here a child, the knob, is clicked and tells its parent with an event;
+  // the parent's `update` takes the event as a Message of its own, and the
+  // parent's view then throws. Two Messages were handled: the knob's
+  // `ClickedKnob` and the dial's `TurnedKnob`. The report should name the
+  // second, the Message of the component that failed.
+  //
+  // The runtime's entry for the failure does not point there. Its
+  // `causedBy` is the number of the fact the whole chain began with, the
+  // knob's entry, however many steps lie between (`MessageLog.ts`, "Fields
+  // every entry has"). In the app this is the tuner's picker: choosing a
+  // tuning is a Message inside the kit's `Select`, and a report naming that
+  // would say nothing of what the tuner was doing.
+  it.effect(
+    'a view that fails after a child’s event is reported with the failed component’s own Message, not the child’s',
+    () =>
+      Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(DialHolder, {})
+        yield* play.click(button('Turn'))
+        yield* play.expect(alert).toHaveText('The dial failed')
+
+        const reports = reportsOf(play.root.log())
+        assert.strictEqual(reports.length, 1)
+        assert.instanceOf(reports[0]?.error, TypeError)
+        assert.deepStrictEqual(
+          reports[0]?.message,
+          Option.some(DialMessage.TurnedKnob()),
         )
       }).pipe(Effect.provide(TestHost.layer())),
   )
