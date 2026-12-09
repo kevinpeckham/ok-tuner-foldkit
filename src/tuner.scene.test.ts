@@ -2078,16 +2078,14 @@ describe('add to home screen', () => {
         .toExist()
     })
 
-    // PORT GAP: on `main` a change of offer closed the note in the Model
-    // (`update` closed the Popover's submodel on `CompletedDetectInstallOffer`
-    // and on `InstalledApp`), so a note that had been open stayed closed if
-    // the steps were offered again. In the port the offer is a prop and
-    // `isInstallNoteOpen` is the tuner's own flag, which no change of the
-    // prop clears: the note is not drawn while there is no control for it,
-    // and is drawn open again if the offer returns to "the steps". No
-    // device is known to take that road (an iPhone's offer does not change
-    // during a visit), which is why this is recorded and not patched here.
-    test.fails('a note that lost its control is closed if the steps are offered again', () => {
+    // Not drawing the note is not the same as closing it. The offer is a
+    // prop and "the note is open" is the tuner's own flag, so the flag has
+    // to be told when the offer changes kind: `onPropsChange` sends
+    // `ChangedInstallOffer`, and `update` closes the note. Without that the
+    // flag would stay set while there was no control to close it with, and
+    // the note would come back open by itself if the steps were offered
+    // again.
+    test('a note that lost its control is closed if the steps are offered again', () => {
       openOn()
         .props(offering(InstallOffer.Unavailable()))
         .props(offering(InstallOffer.Explainable()))

@@ -105,6 +105,9 @@ export const TunerMessage = UiSchema.TaggedEnum({
   RequestedCloseSettingsPopover: {},
   RequestedOpenInstallNote: {},
   RequestedCloseInstallNote: {},
+  // The parent's offer changed kind: `onPropsChange`, at the foot of this
+  // file, sends it.
+  ChangedInstallOffer: {},
   UpdatedA4Input: { value: Schema.String },
   CompletedLoadPreferences: { preferences: Preferences },
   CompletedWaitBeforeSlowStartHint: { attempt: Schema.Number },
@@ -375,6 +378,10 @@ const update = TunerDef.update({
 
   RequestedOpenInstallNote: $ => $.evolve({ isInstallNoteOpen: true }),
   RequestedCloseInstallNote: $ => $.evolve({ isInstallNoteOpen: false }),
+  // The note belongs to one kind of offer, "the steps". When the offer
+  // becomes another kind, the control that opens and closes the note is no
+  // longer drawn, so the note is closed here: nothing else could close it.
+  ChangedInstallOffer: $ => $.evolve({ isInstallNoteOpen: false }),
 
   // The prompt belongs to the root, which holds the browser's event.
   ClickedAddToHomeScreen: $ =>
@@ -436,6 +443,15 @@ export const TunerLogic = TunerDef.logic({
       isSettingsOpen: false,
       isInstallNoteOpen: false,
     }).run(LoadPreferences.make()),
+  // Props are the parent's, and `update` only hears Messages. This is the
+  // bridge: the runtime calls it with the new props and the ones before,
+  // and what it returns is sent to `update` before the next render.
+  // `undefined` sends nothing. Only a change of kind matters to the tuner,
+  // so the tags are compared and nothing else.
+  onPropsChange: (props, previous) =>
+    props.installOffer._tag === previous.installOffer._tag
+      ? undefined
+      : TunerMessage.ChangedInstallOffer(),
   update,
   subscriptions: ({ model }) => [
     wantsMicrophone(model) &&
