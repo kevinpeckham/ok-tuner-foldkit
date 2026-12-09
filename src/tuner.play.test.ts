@@ -6,16 +6,47 @@ import { Html } from 'effect/ui/html'
 import { HtmlLocator, HtmlPlay } from 'effect/ui/html/testing'
 import { Locator, TestHost } from 'effect/ui/testing'
 
-// tuner.play.test.ts: the whole tuner, running. (Effect UI spike.)
+// PLAY TESTS OF THE TUNER: the whole tuner, running
 //
-// A Play mounts the component on `TestHost` and lets the runtime run: the
-// real Commands over an in-memory store, the real `microphone` Subscription
-// over a fake `Microphone` service, and the `TestClock` for time. Foldkit had
-// no such tool: `src/app.runtime.test.ts` on `main` builds the same thing by
-// hand in happy-dom, with real timers.
+// A Story sends Messages to `update` and a Scene draws the view, and
+// neither runs anything. A Play does: it mounts the component on a test
+// host and lets the runtime work. The Commands run, the Subscriptions run,
+// the kit's Select and Popover run their own `update`, and a press on a
+// button goes wherever a press goes. What a Play swaps for a stand-in is
+// the outside world, and it does it the way the app's entry modules do,
+// with Layers:
 //
-// These tests are the proof by test that the microphone is tied to the
-// Model: the fake counts every open and every close.
+//   - the saved preferences are a `KeyValueStore` in memory;
+//   - the microphone is a fake `Microphone` service that counts every open
+//     and every close and hands out whatever reading the test sets;
+//   - time is the `TestClock`: nothing waits, and `TestClock.adjust` moves
+//     the clock by exactly what the test says.
+//
+// So these tests are where the pieces are shown to fit: that pressing
+// On / Off really opens the microphone, that a reading really reaches the
+// screen every 50 ms, that switching off, losing the microphone, failing
+// or leaving really closes it. The fake's counts are the proof that the
+// microphone is tied to the Model and cannot be left open.
+//
+// HOW A PLAY READS
+//
+// A Play is an Effect, so a test is `it.effect(name, () => Effect.gen(...))`
+// from `@effect/vitest`, and each step is `yield*`ed:
+//
+//   const play = yield* HtmlPlay.make(Component, props)
+//   yield* play.click(locator)            an interaction, then the tree is
+//                                         left to settle
+//   yield* play.expect(locator).toHaveText(...)
+//   yield* TestClock.adjust('50 millis')  time passes
+//
+// The locators are the ones the Scenes use.
+//
+// WHAT A PLAY CANNOT SEE
+//
+// The test host has no document. Work that needs real elements does not
+// run on it, and that includes how the kit moves the keyboard focus into
+// an opened menu and back out again. Where the focus goes is tested in a
+// real (simulated) document, in `src/tuner.mount.test.ts`.
 import { assert, describe, it } from '@effect/vitest'
 
 import { InstallOffer } from './install'
@@ -120,6 +151,11 @@ describe('the tuner, running', () => {
         yield* play.expect(power).toHaveAttribute('aria-pressed', 'false')
         assert.deepStrictEqual([state.opened, state.closed], [1, 1])
 
+        // Switched off, the region that speaks is emptied with the screen: a
+        // screen reader that came back to it would otherwise read a note
+        // nobody is playing.
+        yield* play.expect(announcement).toHaveText('')
+
         // Off means off: time passing reads nothing more.
         yield* TestClock.adjust('1 second')
         yield* play.expect(note).toHaveText(/^\s*$/)
@@ -181,9 +217,21 @@ describe('the tuner, running', () => {
         yield* play.click(power)
         yield* play.expect(note).toHaveText('A2')
         state.ended = true
+        let readsAfterTheLoss = 0
+        state.read = () => {
+          readsAfterTheLoss += 1
+          return A2
+        }
         yield* TestClock.adjust('50 millis')
         yield* play.expect(alert).toHaveText(LOST)
         assert.deepStrictEqual([state.opened, state.closed], [1, 1])
+
+        // A microphone whose tracks have ended gives silence, which would
+        // read as "no note". It is not read once it is known to be gone,
+        // then or later.
+        yield* TestClock.adjust('1 second')
+        assert.strictEqual(readsAfterTheLoss, 0)
+        yield* play.expect(power).toHaveAttribute('aria-pressed', 'false')
       }).pipe(Effect.provide(TestLayers)),
   )
 
@@ -292,6 +340,100 @@ describe('the tuner, running', () => {
           { tuningId: 'ukulele', a4: 440 },
         )
         // Choosing a tuning never starts the tuner.
+        assert.strictEqual(state.opened, 0)
+      }).pipe(Effect.provide(TestLayers)),
+  )
+
+  // THE KEYBOARD
+  //
+  // The Scenes play the kit's part by hand: they send this component the
+  // request to open or close that the kit would send. Here the kit's
+  // Select and Popover are real, so these tests are the other half: that a
+  // key or a press makes the kit ask.
+  it.effect(
+    'the keyboard opens the list, moves through it and closes it with Escape, and the tuner stays off',
+    () =>
+      Effect.gen(function* () {
+        const store = yield* KeyValueStore.KeyValueStore
+        const { state, layer } = fakeMicrophone()
+        const play = yield* HtmlPlay.make(tunerWith(layer), props)
+        const picker = HtmlLocator.role('combobox')
+        const listbox = HtmlLocator.role('listbox', { name: 'Tuning' })
+
+        yield* play.focus(picker)
+        yield* play.keydown(picker, 'ArrowDown')
+        yield* play.expect(listbox).toExist()
+        yield* play.expect(picker).toHaveAttribute('aria-expanded', 'true')
+        yield* play.press('ArrowDown')
+        yield* play.press('ArrowDown')
+        yield* play.press('Escape')
+
+        yield* play.expect(listbox).toBeAbsent()
+        yield* play.expect(picker).toHaveAttribute('aria-expanded', 'false')
+        // Moving through the list is not choosing from it.
+        yield* play.expect(picker).toHaveText(/Guitar - Standard/)
+        assert.strictEqual(yield* store.get(STORAGE_KEY), undefined)
+        yield* play.expect(power).toHaveAttribute('aria-pressed', 'false')
+        assert.strictEqual(state.opened, 0)
+      }).pipe(Effect.provide(TestLayers)),
+  )
+
+  // Escape and Tab close the menu too. The kit hears those keys on the
+  // document, so they are pressed in `src/tuner.mount.test.ts`.
+  it.effect(
+    'pressing the settings button again closes the menu and puts the A4 text back',
+    () =>
+      Effect.gen(function* () {
+        const { state, layer } = fakeMicrophone()
+        const play = yield* HtmlPlay.make(tunerWith(layer), props)
+        const settings = HtmlLocator.role('button', { name: 'Tuner settings' })
+        const a4Field = HtmlLocator.label('A4 (Hz)')
+
+        yield* play.click(settings)
+        yield* play.expect(settings).toHaveAttribute('aria-expanded', 'true')
+        yield* play.type(a4Field, '39')
+        yield* play.expect(a4Field).toHaveAttribute('aria-invalid', 'true')
+        yield* play.click(settings)
+
+        yield* play.expect(a4Field).toBeAbsent()
+        yield* play.expect(settings).toHaveAttribute('aria-expanded', 'false')
+
+        // Opened again, the field shows the pitch in use, not the junk.
+        yield* play.click(settings)
+        yield* play.expect(a4Field).toHaveValue('440')
+        assert.strictEqual(state.opened, 0)
+      }).pipe(Effect.provide(TestLayers)),
+  )
+
+  // An iPhone, where the page cannot start the installation and can only
+  // tell the steps.
+  it.effect(
+    'the control opens the note with the steps, and its Close button closes it',
+    () =>
+      Effect.gen(function* () {
+        const { state, layer } = fakeMicrophone()
+        const play = yield* HtmlPlay.make(tunerWith(layer), {
+          installOffer: InstallOffer.Explainable(),
+        })
+        const control = HtmlLocator.role('button', {
+          name: 'Add to Home Screen',
+        })
+        const installNote = HtmlLocator.role('dialog', {
+          name: 'Add to Home Screen',
+        })
+
+        yield* play.expect(control).toHaveAttribute('aria-expanded', 'false')
+        yield* play.expect(installNote).toBeAbsent()
+
+        yield* play.click(control)
+        yield* play.expect(control).toHaveAttribute('aria-expanded', 'true')
+        yield* play
+          .expect(installNote)
+          .toHaveText(/Tap Share in your browser\./)
+
+        yield* play.click(HtmlLocator.role('button', { name: 'Close' }))
+        yield* play.expect(installNote).toBeAbsent()
+        yield* play.expect(control).toHaveAttribute('aria-expanded', 'false')
         assert.strictEqual(state.opened, 0)
       }).pipe(Effect.provide(TestLayers)),
   )
