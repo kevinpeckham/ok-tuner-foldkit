@@ -211,9 +211,9 @@ describe('a crashed app with our crash view', () => {
     expect(reports).toEqual([{ errorText: ERROR_TEXT, wasScreenDrawn: false }])
   })
 
-  // On `main` the app had to close the microphone itself in its crash
-  // hook. Here the failed root's Scope closes, and everything opened in it
-  // is released with it. The tuner's microphone is opened in such a Scope
+  // The app has no crash hook that closes the microphone, and needs none:
+  // the failed root's Scope closes, and everything opened in it is
+  // released with it. The tuner's microphone is opened in such a Scope
   // (`src/tuner.play.test.ts` shows the release for a tuner that fails).
   test('lets go of what the app held open', async () => {
     boot()

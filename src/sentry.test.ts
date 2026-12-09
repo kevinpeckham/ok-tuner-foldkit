@@ -584,7 +584,7 @@ describe('reportMicrophoneProblem', () => {
 describe('ReportProblem', () => {
   const problem = { name: 'AbortError', detail: 'The device is busy' }
 
-  // The Command's body, through its own Layer. In the port the Command is
+  // The Command's body, through its own Layer. The Command is
   // silent (it has no `success` Schema), so what is held is that it ends.
   const runReportProblem = () =>
     Effect.runPromise(
