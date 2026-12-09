@@ -249,7 +249,15 @@ export const AppNoDeps = Html.component({
             // that coming back mounts a fresh one, switched off.
             Tuner: route =>
               h.div(
-                pageHeading(h).class('sr-only').children('Tuner'),
+                // The page's heading, off the screen. Once the tuner has
+                // failed it is left out: the crash panel that stands in the
+                // tuner's place has a first-level heading of its own, "The
+                // tuner has stopped", and a page with two of them tells a
+                // screen reader's user two things about where they are.
+                // A change of page clears `hasTunerFailed`, so coming back
+                // draws this one again.
+                !model.hasTunerFailed &&
+                  pageHeading(h).class('sr-only').children('Tuner'),
                 Tuner(h, {
                   key: AppRoute.printPath(route),
                   props: { installOffer: model.installOffer },

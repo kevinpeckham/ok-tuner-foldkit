@@ -192,3 +192,57 @@ describe('the app, running', () => {
       }).pipe(Effect.provide(platformAt('/nope'))),
   )
 })
+
+// WHAT A SCREEN READER IS GIVEN, AS CHECKED IN A BROWSER
+//
+// Found by reading Chrome's accessibility tree on the built site with the
+// tuner made to fail.
+describe('the headings a screen reader is given', () => {
+  // A page has one first-level heading, and a screen reader's user jumps to
+  // it to learn where they are. The tuner page's is the word "Tuner", off
+  // the screen. The crash panel brings its own, "The tuner has stopped".
+  // While both were drawn, the page said two things about what it was.
+  it.effect(
+    'when the tuner has failed, the one first-level heading is the panel’s',
+    () =>
+      Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(App, Router.props(AppRoute))
+        yield* play.expect(heading).toHaveCount(1)
+        yield* play.expect(heading).toHaveText('Tuner')
+        yield* play.click(power)
+        yield* play.expect(note).toHaveText('A2')
+        microphone.read = () => {
+          throw new Error('forced crash')
+        }
+        yield* TestClock.adjust('50 millis')
+
+        yield* play.expect(heading).toHaveCount(1)
+        yield* play.expect(heading).toHaveText('The tuner has stopped')
+      }).pipe(Effect.provide(platformAt('/'))),
+  )
+
+  // Leaving the failed tuner and coming back mounts a fresh one, and the
+  // page's own heading with it.
+  it.effect(
+    'coming back to the tuner after a failure, the heading is "Tuner" again',
+    () =>
+      Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(App, Router.props(AppRoute))
+        const router = yield* Router.Router
+        yield* play.click(power)
+        yield* play.expect(note).toHaveText('A2')
+        microphone.read = () => {
+          throw new Error('forced crash')
+        }
+        yield* TestClock.adjust('50 millis')
+        yield* play.expect(heading).toHaveText('The tuner has stopped')
+
+        yield* router.push(AppRoute.Privacy())
+        yield* play.expect(heading).toHaveText('Privacy')
+        microphone.read = () => A2
+        yield* router.push(AppRoute.Tuner())
+        yield* play.expect(heading).toHaveCount(1)
+        yield* play.expect(heading).toHaveText('Tuner')
+      }).pipe(Effect.provide(platformAt('/'))),
+  )
+})
