@@ -111,7 +111,7 @@ Five kinds, each named in its file name and kept beside the code it drives.
 - **Scene** (`*.scene.test.ts`, `effect/ui/html/testing`): drives one component through its view with accessible locators (`HtmlLocator.role('button', { name })`). This is where names, roles, states and classes are protected.
 - **Play** (`*.play.test.ts`): mounts the real component, children included, on a test host with a test clock, a memory Router and fake Layers. Use it for what crosses components or time: the microphone closing on leaving the page, the slow-start hint, navigation.
 - **Hydration** (`ssr(...)` from `effect/ui/html/testing`, in `src/entry.server.test.ts`): renders a page as the build does and hydrates it as the browser does, and fails if the two drawings differ.
-- **Mount** (`*.mount.test.ts`): mounts the app with the real browser host (`BrowserHost.mount`) in happy-dom. Use it only for what the test host cannot show: the kit's portals and focus inside a popup, the browser Router taking a click, the crash screen replacing the app. happy-dom is not a browser: where focus lands after Tab, and anything about layout, is checked in headless Chrome.
+- **Mount** (`*.mount.test.ts`): mounts the app with the real browser host (`BrowserHost.mount`) in happy-dom. Use it only for what the test host cannot show: the kit's portals and focus inside a popup, the browser Router taking a click, the crash screen replacing the app, the focus arriving on a new page's heading. happy-dom is not a browser: where focus lands after Tab, and anything about layout, is checked in headless Chrome.
 
 Read `node_modules/effect/ai-docs/src/90_ui/10_testing/` before writing one.
 

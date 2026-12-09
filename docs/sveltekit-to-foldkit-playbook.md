@@ -438,6 +438,11 @@ The spike took an agent about an hour and eight commits. Finishing it took a day
   - The Router kept scroll positions in session storage, and a copy of the Model in the history entry. The Privacy page promises to say what is saved, and said nothing of either.
 - **An upgrade in the middle.** `effect` went from 4.2.0 to 4.2.1 between the spike and the finish, a patch release, and changed four things the app could feel: how one malformed address is read, which keys the picker takes, when a popup closes, and which lint rule fires. Two of the four were found only by the keyboard walk.
 - **Three decisions that a spike can skip and a release cannot.** Whether the framework may save scroll positions, with a sentence on the Privacy page to say so (yes). Whether a Tab key that behaves differently is a bug or the new behaviour (the new behaviour). Whether the site says what it is built with (yes: "Built with Effect UI").
+- **A read by someone who did not write it.** With 1,123 tests passing and every browser check green, a fresh reader was given the core source and asked for defects the tests would not catch. It found three, and each was then made to fail in a test before it was fixed:
+  - A page change could leave the focus on a heading the renderer had reused, so a screen reader said nothing. The checks had asked where the focus was, and not whether it had arrived.
+  - A start that waited for ever on the audio context kept the microphone open after the page was left, because the first half of `acquireRelease` cannot be interrupted.
+  - A crash report could name a child's Message in place of the failed component's own.
+    Two of the three are properties of the new framework that no amount of porting the old tests would have shown. Have the read done before the pull request is called ready.
 - **The devtools.** Installed in the spike and never run. Run for real, they turned out to want the same one service as the crash reporter, and the two had to be combined.
 - **The comments and the documents.** The source is commented for teaching and every comment about the framework was about Foldkit. `FOLDKIT.md` gave way to `EFFECT-UI.md`, the vendored copy of Foldkit's source went, and `FINDINGS.md` has a line under each of the 84 entries that the port touched, saying whether it still holds, and 20 new entries.
 
@@ -456,7 +461,7 @@ And one of "what got better" changed on 4.2.1: Tab in a popup is still the brows
 |                             | Spike, 2026-12-04      | 0.18.0, 2026-12-09                             |
 | --------------------------- | ---------------------- | ---------------------------------------------- |
 | `effect`                    | 4.2.0                  | 4.2.1                                          |
-| Tests                       | 768                    | 1,123, with every test on `main` accounted for |
+| Tests                       | 768                    | 1,127, with every test on `main` accounted for |
 | Script                      | 533 kB, 184 kB gzip    | 553 kB, 193 kB gzip                            |
 | Browser checks run          | a tone, the microphone | every script run on `main`, on both builds     |
 | axe-core, twelve screens    | not run                | no finding (`main`: one, on two screens)       |

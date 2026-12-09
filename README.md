@@ -63,7 +63,7 @@ bun run icons      # redraws the home-screen icons from public/favicon.svg (need
 
 The microphone needs a secure origin: `localhost` or HTTPS.
 
-`bun run test` runs 1,123 tests in Vitest, none of which needs a browser or a secret. `bun run lint` is oxlint, then Effect's own rules, with a warning from those counted as a failure. What only a real browser can show (layout, where the keyboard's focus lands, a real microphone, the service worker, the security policy) is checked in headless Chrome with scripts kept outside the repository: `FINDINGS.md`, "Checking the real page in headless Chrome, with and without a microphone".
+`bun run test` runs 1,127 tests in Vitest, none of which needs a browser or a secret. `bun run lint` is oxlint, then Effect's own rules, with a warning from those counted as a failure. What only a real browser can show (layout, where the keyboard's focus lands, a real microphone, the service worker, the security policy) is checked in headless Chrome with scripts kept outside the repository: `FINDINGS.md`, "Checking the real page in headless Chrome, with and without a microphone".
 
 Vite's preview does not answer as the live site does: it gives an empty 404 at `/how-to`, where Vercel serves the page, so a reload on any page but the tuner's fails there.
 

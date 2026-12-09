@@ -21,7 +21,7 @@ File names in entries dated before 2026-12-09 are the names of that day. `src/ma
 - **What it cost, in numbers.**
   - The script is 553 kB, 193 kB gzipped, where `main`'s is 530 kB and 170 kB. A first visit to `/` is 13% more bytes on the wire (175,755 against 155,425, Brotli, measured during the port).
   - The tuner's page is 18.2 kB of HTML where it was 13.1 kB: the picker's eleven options are in the page, inside a closed popup, and each file carries the Model it was drawn from.
-  - Nearly all of the tests that touch the framework were written again. Of the 1,072 tests on `main`, 293 were ported, 742 were already protected by a test the port had (most of them the tests of the pure modules, which did not change), and 37 test something that no longer exists. The suite is now 1,123 tests in 28 files.
+  - Nearly all of the tests that touch the framework were written again. Of the 1,072 tests on `main`, 293 were ported, 742 were already protected by a test the port had (most of them the tests of the pure modules, which did not change), and 37 test something that no longer exists. The suite is now 1,127 tests in 29 files.
   - The change to `src/` is 9,752 lines added and 14,185 removed, tests included.
   - One new thing is saved in the browser, and the Privacy page had to say so ("The Router has two kinds of memory", below).
   - Nothing checks the conventions by machine any more: Foldkit's lint plugin has no successor yet.
@@ -478,7 +478,7 @@ Version 0.8.0 made the tuner usable without sight, and nobody listened to it: no
 - **Landmarks.** The `<header>` and `<footer>` sit beside the `<main>`, not inside it, so they are the page's banner and contentinfo. Foldkit's Scene follows the same rule: `role('banner')` does not find a header inside `<main>`.
 - **"Learn More".** The footer's link reads "Learn More" on screen, and carries " about privacy" off screen, so that it means something in a list of links. The visible words come first, so voice control still finds it by them. Superseded on 2026-11-30: the footer now has a plain "Privacy" link in its second row, and the sentence has no link.
 - **Where.** `src/header.ts`, `src/footer.ts`, `view` in `src/view.ts`; 'pages' in `src/scene.test.ts`.
-- **On Effect UI:** still true. Every page's heading is drawn with `pageHeading(h)` (`src/page/link.ts`) by the root's view or a function it calls, the tuner page's included, because the ref it carries resolves only in the component that focuses it. It is left out while the tuner's failure panel, which has a heading of its own, is shown. The tests are "pages" in `src/app.scene.test.ts` and "the headings a screen reader is given" in `src/app.play.test.ts`.
+- **On Effect UI:** still true. Every page's heading is drawn with `pageHeading(h, page)` (`src/page/link.ts`) by the root's view or a function it calls, the tuner page's included, because the ref it carries resolves only in the component that focuses it. It is left out while the tuner's failure panel, which has a heading of its own, is shown. The tests are "pages" in `src/app.scene.test.ts` and "the headings a screen reader is given" in `src/app.play.test.ts`.
 
 ### The footer shows a version, not a commit (2026-11-25, footer)
 
@@ -727,8 +727,35 @@ One part for each upgrade, newest first. Add to it in the pull request that upgr
 - **So it is closed in every case with no code of ours:** on Off, on leaving the tuner's page (the tuner unmounts), on a lost device, and on a failure, because the runtime closes a failed component's Scope. Seen in a Play with a fake microphone that counts opens and closes, and in headless Chrome, where the track read `ended`.
 - **What went.** The module-level set of open streams, `closeOpenMicrophones`, the crash hook that called it, and about 150 lines of code and tests. The one piece of state outside the Model that is left is the install event.
 - **Opening and reading are one Stream.** A failure to open is an element of the Stream, a Message like any other, and so is a lost device. A Subscription's Stream cannot fail.
-- **The case the Foldkit app could not close** was a microphone that the browser handed over after the app had crashed. The Scope covers it by construction: the Effect that is waiting for the browser is interrupted when the Scope closes. Not tried with a real permission prompt.
+- **The case the Foldkit app could not close** was a microphone that the browser handed over after the app had crashed. The Scope covers it, though not by interrupting: the wait for the browser cannot be interrupted (next entry), so it goes on until the prompt is answered, and a stream that then arrives is stopped at once, with its audio context. Seen in the simulated browser with a stand-in for `getUserMedia`, and not with a real permission prompt.
 - **Where.** `microphoneEvents` and `wantsMicrophone` in `src/tuner.ts`; `src/microphone.ts`; "the tuner, running" in `src/tuner.play.test.ts`; "lets go of what the app held open" in `src/crash.mount.test.ts`.
+
+### The first half of `acquireRelease` cannot be interrupted, so nothing in it may wait for ever (2026-12-09, Effect UI)
+
+- **Symptom,** found by an independent read of the code before the merge and then shown in headless Chrome: with an audio context whose `resume()` never settled, the tuner sat in "starting" with the stream open, and leaving the page did not close it. The track stayed `live` until the tab was reloaded.
+- **Cause.** `Effect.acquireRelease(acquire, release)` runs `acquire` uninterruptibly, so that a request to stop cannot land between getting a resource and registering its release. The runtime stops a Subscription by interrupting it. The whole start was the `acquire`: the permission prompt, the audio context, the resume, the wiring. An interrupt waited for all of it, and so for a Promise that never settled.
+- **Which waits are right to protect.** The permission prompt: a stream that the browser hands over late must still be caught and stopped, and abandoning the wait would leave it open with nothing holding it. The resume is the opposite case: the stream is already open, and nothing is gained by waiting.
+- **Fix.** `Effect.interruptible` round the resume alone (`resumeIfSuspended`). An interrupt lands there, the start ends as a failure, and the `Effect.onError` steps already round it close the context and stop the stream.
+- **What it does not fix.** While the visitor stays on the page, a resume that never settles still leaves the tuner in "starting" with On / Off unavailable, as it did on Foldkit. A reload clears it. In the backlog.
+- **Whether a browser does this** is not known. iOS can hand back a suspended context, which is why the resume is there at all; a resume that stays pending was made in the check by replacing `resume`.
+- **The rule.** Inside the first half of an `acquireRelease`, every wait is either one that must finish for the release to be registered, or marked interruptible with its own cleanup.
+- **Where.** `resumeIfSuspended` and `Microphone.layer` in `src/microphone.ts`; "a context that never wakes does not keep the microphone" in `src/microphone.test.ts`.
+
+### An element the focus is sent to needs a key, or the renderer reuses it (2026-12-09, Effect UI)
+
+- **Symptom,** found by the same read and shown in headless Chrome: Tuner, then Privacy, then Back. The page changed, the focus did not move, and no focus event fired, so a screen reader would have said nothing. On Foldkit the focus arrived on every page.
+- **Cause.** The renderer compares the old view with the new and keeps a node for an element of the same tag in the same place. Four of the five pages begin `<div><h1 id="page-heading">`, so one `<h1>` served them all, with its text changed. After the first change of page the focus was on it, and focusing an element that has the focus does nothing. The how-to page escaped only because its heading sits inside a `<section>`.
+- **Why no check caught it.** The Story test saw the focus Command issued. The browser checks asked where the focus was after a change of page, and it was on the heading. The question that matters is whether the focus arrived, which is an event, not a place.
+- **Fix.** `pageHeading(h, page)` gives the heading a `key`, the page's name. A node is kept only for the same key, so every page gets a heading node of its own.
+- **The rule.** Where a Command moves the focus to say that something changed, the element it lands on must be new when the thing is new: give it a key that changes with it. And test the arrival (`focusin`), not `document.activeElement`.
+- **Where.** `pageHeading` in `src/page/link.ts`; `src/app.mount.test.ts`, which mounts the whole app with the browser Router and follows links.
+
+### A failure's `causedBy` names the fact the chain began with, not the failed component's Message (2026-12-09, Effect UI)
+
+- **Symptom,** found by the same read and then by a test: a view that failed after a child's event was reported with the child's Message. For the tuner that would have been the Message inside the kit's `Select` when a tuning is chosen, and not the tuner's own `PickedTuningSelect`.
+- **Cause.** Every entry of the runtime's log that is a consequence carries `causedBy`, and it is the number of the fact the whole chain began with, however many steps lie between (`MessageLog.ts`, "Fields every entry has"). A click in a child that the child reports with an event is the child's entry; the parent's `update` and the parent's failed draw both name it.
+- **Fix.** For a failed view or head, the log looks first at the failed component's own last Message, and uses it if it belongs to the same chain: it is the fact, or it followed from it. Otherwise the draw came from somewhere else, most often a parent's new props, and the fact's Message is used as before.
+- **Where.** `messageBehind` and `ownMessageIn` in `src/crash.ts`; "a view that fails after a child's event" in `src/crash.report.test.ts`.
 
 ### A service that fails to build fails the component that asked for it (2026-12-09, Effect UI)
 
