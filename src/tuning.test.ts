@@ -1,10 +1,10 @@
 // TUNING TESTS: the list of tunings, the nearest string, and a string's key
 //
 // Exercises `src/tuning.ts`: a list of plain data and a few pure functions,
-// tested with plain Vitest. Nothing here is Foldkit. A tuning's strings are
+// tested with plain Vitest. Nothing here is Effect UI. A tuning's strings are
 // MIDI note numbers (E2 is 40, A4 is 69), in the order the strings sit on the
 // instrument. What the page draws from this list is tested in
-// `scene.test.ts`.
+// `tuner.scene.test.ts`.
 
 // `Option` is Effect's type for a value that may be missing. `nearestString`
 // returns `Option.some(note)`, or `Option.none()` for a tuning with no
@@ -108,7 +108,7 @@ describe('nearestString', () => {
 })
 
 // The key the view gives each string chip (`stringView` in `src/view.ts`).
-// Foldkit matches the chips of one render to the chips of the next by key, so
+// The runtime matches the chips of one render to the chips of the next by key, so
 // two chips in one row must never share one.
 describe('stringKey', () => {
   // A tuning that is not on the list, made up for these tests: four strings

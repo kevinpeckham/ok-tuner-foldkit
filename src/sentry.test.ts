@@ -262,10 +262,9 @@ describe('initSentry', () => {
 
   // The same promise, checked directly: the running client is asked which
   // integrations it has. `GlobalHandlers` must still be there. It covers
-  // what is thrown outside the Foldkit runtime. What is thrown inside the
-  // runtime goes through the crash hook tested further down (FINDINGS.md,
-  // "Foldkit catches crashes itself, so Sentry's own handlers never see
-  // them").
+  // what is thrown outside the Effect UI runtime. What is thrown inside
+  // the runtime is caught by it and never reaches those handlers, so the
+  // app reports it itself, with `reportCrash`, tested further down.
   test('no session integration is installed', () => {
     startRecording()
 
@@ -417,12 +416,15 @@ describe('what is put on the wire', () => {
   )
 })
 
-// `reportCrash` is the function `entry.ts` gives to Foldkit as
-// `crash: { report }`. The runtime catches an error thrown in `update`, in
-// the view or in a Command and shows its crash screen, so this hook is the
-// only route by which such an error reaches Sentry. Foldkit calls it with
-// the error, the Model at that moment, and the Message that was being
-// handled as an `Option`, which is `None` when the first render crashes.
+// `reportCrash` is what the app calls when a component fails. The runtime
+// catches an error thrown in `update`, in the view or in a Command and
+// draws the component's fallback in its place, so this function is the only
+// route by which such an error reaches Sentry. It is called from two
+// places: the root's fallback in `src/entry.ts`, for a failure of the whole
+// app, and the `ReportCrash` Command in `src/main.ts`, for a failed tuner.
+// Both have the error only, and pass no Model and no Message; the function
+// also takes a Model and the Message being handled (an `Option`), and what
+// it does with them is tested here.
 describe('reportCrash', () => {
   // A real `Listening` Model is nested deeper than the three levels the SDK
   // keeps by default, and the first crash reports showed "[Object]" where
@@ -450,7 +452,7 @@ describe('reportCrash', () => {
         // A second Option, not `reading` again: Sentry writes an object it
         // meets twice in one report as "[Circular ~]", and a
         // `UiSchema.TaggedEnum` constructor keeps the object it is given
-        // (Foldkit's made a copy).
+        // and makes no copy.
         TunerMessage.MeasuredInput({
           level: 0.25,
           maybePitch: Option.some({ frequency: 110, clarity: 0.95 }),
@@ -537,7 +539,7 @@ describe('reportMicrophoneProblem', () => {
   })
 
   // A thrown value with no name and no message (see the "unexplained" scene
-  // in `scene.test.ts`) still makes a report with a title and some text.
+  // in `tuner.scene.test.ts`) still makes a report with a title and some text.
   test('a problem with nothing to say is still titled', async () => {
     const { events } = startRecording()
 
@@ -574,15 +576,15 @@ describe('reportMicrophoneProblem', () => {
   })
 })
 
-// The Command itself, run for real. `story.test.ts` and `scene.test.ts`
-// check that `update` returns `ReportProblem` and never run it. Here
-// `ReportProblem(problem)` builds the Command, `.effect` is the Effect
-// inside it (the work the Foldkit runtime would run), and `Effect.runPromise`
-// runs that Effect and resolves with the result Message it ends in.
+// The Command itself, run for real. `tuner.story.test.ts` and
+// `tuner.scene.test.ts` check that `update` returns `ReportProblem` and
+// never run it. Here `ReportProblem.make(problem)` builds the Command,
+// `.effect` is the Effect inside it (the work the runtime would run, once
+// `ReportProblem.layer` supplies its body), and `Effect.runPromise` runs it.
 describe('ReportProblem', () => {
   const problem = { name: 'AbortError', detail: 'The device is busy' }
 
-  // The Command's body, through its own Layer. In the port the Command is
+  // The Command's body, through its own Layer. The Command is
   // silent (it has no `success` Schema), so what is held is that it ends.
   const runReportProblem = () =>
     Effect.runPromise(

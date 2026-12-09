@@ -1,21 +1,49 @@
-// tuner.story.test.ts: the tuner's rules, as Effect UI Stories. (Spike port.)
+// STORY TESTS OF THE TUNER: its rules, one Message at a time
 //
-// The Story tests of `update` from the Foldkit `src/story.test.ts`, for the
-// part of the Model that is now the tuner's (`src/tuner.ts`). A Story drives
-// `update` with messages and runs nothing: Commands stay pending as data and
-// Subscriptions are read by key.
+// The tuner's logic (`TunerLogic` in `src/tuner.ts`) is a Model and an
+// `update`: a function from the Model and a Message to the next Model and
+// the Commands to run. Nothing in it touches a browser, a microphone or a
+// clock, so every rule the tuner has can be tested by sending Messages and
+// reading the Model. That is a Story.
 //
-// How the two libraries' Stories differ, as met here:
-//   - A Foldkit story is a list of steps handed to `story(update, ...)`. An
-//     Effect UI Story is a cursor: `s.send(m)`, then read `s.model`.
-//   - A step refuses to run while an earlier Command is unsettled, so a test
-//     says what happens to every Command: `resolve`, or `keepPending`.
-//   - A silent Command (`SavePreferences`, `ReportProblem`) is still pending
-//     and is resolved with `Component.noop`. Foldkit resolved it with a
-//     `Succeeded...` Message that `update` ignored.
-//   - "The microphone is required" was a call to
-//     `managedResources.microphone.modelToMaybeRequirements`. Here it is
-//     `s.subscriptions`, the keys the Model asks for.
+// This file holds the rules: what On / Off does in each state, what a late
+// timer may not do, how the needle is smoothed, when a note is spoken, that
+// only On / Off ever starts the tuner. `src/tuner.scene.test.ts` shows what
+// a person sees for each state, and `src/tuner.play.test.ts` runs the tuner
+// with its Commands and its microphone for real, over stand-ins.
+//
+// HOW A STORY READS
+//
+//   from(offModel).send(TunerMessage.ClickedPower()).expectExact(...)
+//
+// A Story is a cursor: `send` hands a Message to `update` and returns the
+// Story, and `s.model` is the Model as it now stands. A step that is not
+// satisfied throws, which fails the Vitest test round it.
+//
+//   send(message)           One Message through `update`.
+//   expectExact(command)    The Commands the last step returned are exactly
+//                           these. `expectNone()` says there were none.
+//   resolve(Command, msg)   Says how a pending Command ended: `msg` is the
+//                           Message it reports, sent through `update`.
+//   keepPending(Command)    Sets a pending Command aside, unanswered.
+//   subscriptions           The keys of the Subscriptions the Model asks
+//                           for. The microphone is one.
+//   subscription(key, msg)  Delivers a Message as that Subscription would.
+//   emitted(event)          The last step told the parent this.
+//
+// RULES A STORY ENFORCES (the ones these tests meet)
+//
+// 1. A Command is only data: its Effect never runs. It stays pending until
+//    the test resolves it or sets it aside, and `send` throws while a
+//    Command from an earlier step is still unsettled. So a test says what
+//    happens to every Command, and cannot overlook one.
+// 2. A silent Command (`SavePreferences`, `ReportProblem`) has no Message to
+//    report with. It is still pending, and is resolved with
+//    `Component.noop`.
+// 3. The microphone is not a Command. It is a Subscription, listed exactly
+//    while the Model wants the microphone, and the runtime opens and closes
+//    the microphone as its key comes and goes. "The microphone is required"
+//    is therefore a statement about `s.subscriptions`.
 import { Array, Option } from 'effect'
 import { Component } from 'effect/ui'
 import { Story } from 'effect/ui/testing'
@@ -406,6 +434,7 @@ describe('microphone', () => {
     ['booting', firstModel],
     ['off', offModel],
     ['starting', startingModel],
+    ['starting slowly', slowStartingModel],
     ['failed', failedModel],
   ])('a lost microphone while %s changes nothing', (_name, start) => {
     const s = from(start).send(TunerMessage.LostMicrophone()).expectNone()
@@ -808,14 +837,65 @@ describe.each(everyState)(
       })
     })
 
+    // The field keeps whatever is in it, so that a person can type "4",
+    // "44", "442" without the field fighting back. Only a whole, valid
+    // number is applied. 39 and 481 are numbers outside the range.
+    test.each(['', 'abc', '39', '481'])(
+      'junk in the A4 field ("%s") is kept as typed, and nothing else changes',
+      value => {
+        const s = from(start)
+          .send(TunerMessage.UpdatedA4Input({ value }))
+          .expectNone()
+        expect(s.model).toEqual({ ...start, a4Input: value })
+      },
+    )
+
     test('closing it puts the A4 text back and changes nothing else', () => {
       const s = from({ ...start, isSettingsOpen: true, a4Input: '39' })
         .send(TunerMessage.RequestedCloseSettingsPopover())
         .expectNone()
       expect(s.model).toEqual(start)
     })
+
+    // The whole visit to the menu, as a person makes it. Three keystrokes
+    // reach 442 and only the last is a valid pitch, so there is one save,
+    // not three. Afterwards the Model differs from the start in A4 alone:
+    // the tuner's state and its count of starts are untouched, so using the
+    // menu can neither start the tuner nor stop it.
+    test('open, type 442, close: A4 is 442, saved once, and the tuner is as it was', () => {
+      const s = from(start)
+        .send(TunerMessage.RequestedOpenSettingsPopover())
+        .expectNone()
+        .send(TunerMessage.UpdatedA4Input({ value: '4' }))
+        .expectNone()
+        .send(TunerMessage.UpdatedA4Input({ value: '44' }))
+        .expectNone()
+        .send(TunerMessage.UpdatedA4Input({ value: '442' }))
+        .expectExact(SavePreferences.make({ tuningId: 'standard', a4: 442 }))
+        .resolve(SavePreferences, Component.noop)
+        .send(TunerMessage.RequestedCloseSettingsPopover())
+        .expectNone()
+      expect(s.model).toEqual({ ...start, a4: 442, a4Input: '442' })
+      expect(s.subscriptions).toEqual(from(start).subscriptions)
+    })
   },
 )
+
+// The kit's Popover asks to close for several reasons (Escape, a press
+// outside, the focus leaving), and can ask when this component already has
+// the menu closed: two reasons can arrive for one closing. The second
+// request must not disturb anything, the A4 text least of all.
+describe('the settings menu, closed', () => {
+  test.each(everyState)(
+    '%s: a request to close it changes nothing',
+    (_name, start) => {
+      const s = from(start)
+        .send(TunerMessage.RequestedCloseSettingsPopover())
+        .expectNone()
+      expect(s.model).toEqual(start)
+    },
+  )
+})
 
 describe('tuning', () => {
   test('a selected tuning is applied and saved', () => {
@@ -842,8 +922,26 @@ describe('tuning', () => {
   })
 })
 
+// In the tuner this one was ported from, choosing a tuning switched the
+// tuner on. Here only On / Off does (FINDINGS.md, "Only On / Off starts the
+// tuner"). Each test compares the whole Model, so anything a choice changed
+// besides the tuning would show.
 describe('choosing a tuning never starts the tuner', () => {
-  test.each(everyState)(
+  // A failure that came from a real start, made by the real `update`: the
+  // count of starts is 1, where `failedModel` above has 0. The count is
+  // what numbers the next attempt, so a choice that disturbed it would
+  // break the rule that a late timer is ignored.
+  const failedOnceModel: TunerModel = from(startingModel).send(
+    TunerMessage.FailedOpenMicrophone({
+      failure: MicrophoneFailure.NotFound(),
+    }),
+  ).model
+
+  const everyStateAndAfterOneStart: ReadonlyArray<
+    readonly [string, TunerModel]
+  > = [...everyState, ['failed after one start', failedOnceModel]]
+
+  test.each(everyStateAndAfterOneStart)(
     '%s: a choice changes the tuning, saves it, and leaves the tuner as it was',
     (_name, start) => {
       const s = from(start)
@@ -851,6 +949,39 @@ describe('choosing a tuning never starts the tuner', () => {
         .expectExact(SavePreferences.make({ tuningId: 'bass', a4: 440 }))
         .resolve(SavePreferences, Component.noop)
       expect(s.model).toEqual({ ...start, tuningId: 'bass' })
+      expect(s.subscriptions).toEqual(from(start).subscriptions)
+    },
+  )
+
+  // The same tuning chosen again is saved again. That costs one write, and
+  // spares `update` a comparison whose only use would be to skip it.
+  test.each(everyStateAndAfterOneStart)(
+    '%s: choosing the tuning already chosen changes nothing, and saves it again',
+    (_name, start) => {
+      const s = from(start)
+        .send(TunerMessage.PickedTuningSelect({ tuningId: 'standard' }))
+        .expectExact(SavePreferences.make({ tuningId: 'standard', a4: 440 }))
+        .resolve(SavePreferences, Component.noop)
+      expect(s.model).toEqual(start)
+    },
+  )
+
+  // A choice made from the open list, which is how a person makes one. It
+  // closes the list. Handing the focus back to the picker's button is the
+  // kit's work and no Command of this component's: the save is the only one.
+  test.each([
+    ['off', offModel],
+    ['failed', failedOnceModel],
+    ['starting', startingModel],
+  ])(
+    '%s, from the open list: the list closes, the choice is saved, and nothing starts',
+    (_name, start) => {
+      const s = from({ ...start, isTuningOpen: true })
+        .send(TunerMessage.PickedTuningSelect({ tuningId: 'bass' }))
+        .expectExact(SavePreferences.make({ tuningId: 'bass', a4: 440 }))
+        .resolve(SavePreferences, Component.noop)
+      expect(s.model).toEqual({ ...start, tuningId: 'bass' })
+      expect(s.model.isTuningOpen).toBe(false)
       expect(s.subscriptions).toEqual(from(start).subscriptions)
     },
   )
@@ -879,13 +1010,26 @@ describe('choosing a tuning never starts the tuner', () => {
     expect(s.model.tuningId).toBe('bass')
   })
 
+  // A failure stays until On / Off is pressed, and the press after it is
+  // attempt 2: the choice in between did not count as a start.
   test('failed: a choice does not try again, and On / Off then does', () => {
-    const s = from(failedModel)
+    const s = from(failedOnceModel)
       .send(TunerMessage.PickedTuningSelect({ tuningId: 'bass' }))
+      .expectExact(SavePreferences.make({ tuningId: 'bass', a4: 440 }))
       .resolve(SavePreferences, Component.noop)
-    expect(s.model.tuner).toEqual(failedModel.tuner)
+    expect(s.model.tuner).toEqual(
+      TunerState.Failed({ failure: MicrophoneFailure.NotFound() }),
+    )
+    expect(s.model.startCount).toBe(1)
     expect(s.subscriptions).toEqual([])
-    s.send(TunerMessage.ClickedPower()).keepPending(WaitBeforeSlowStartHint)
+    s.send(TunerMessage.ClickedPower())
+      .expectExact(WaitBeforeSlowStartHint.make({ attempt: 2 }))
+      .keepPending(WaitBeforeSlowStartHint)
+    expect(s.model.tuner).toEqual(
+      TunerState.Starting({ attempt: 2, isSlow: false }),
+    )
+    expect(s.model.startCount).toBe(2)
+    expect(s.model.tuningId).toBe('bass')
     expect(s.subscriptions).toEqual([MICROPHONE_SUBSCRIPTION])
   })
 })
@@ -921,12 +1065,21 @@ describe('add to home screen, from the tuner', () => {
       expect(s.model).toEqual(start)
     },
   )
+
+  // As for the settings menu: the kit may ask twice for one closing.
+  test('with the note closed, a request to close it changes nothing', () => {
+    const s = from(offModel)
+      .send(TunerMessage.RequestedCloseInstallNote())
+      .expectNone()
+    expect(s.model).toEqual(offModel)
+  })
 })
 
 describe('every order of presses, timers and microphone news', () => {
-  // Foldkit had nothing like this. `Story.explore` tries every order of the
-  // listed messages and Command results, breadth first, and checks the
-  // invariant after each move. It throws the shortest failing path.
+  // The tests above each walk one path. `Story.explore` walks all of them:
+  // it tries every order of the listed Messages and Command results, breadth
+  // first, to the given depth, and checks the rule after each move. When a
+  // rule breaks it throws the shortest path that breaks it.
   const moves = {
     messages: [
       TunerMessage.ClickedPower(),

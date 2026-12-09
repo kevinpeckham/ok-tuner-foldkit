@@ -87,7 +87,7 @@ const save = (preferences: {
 describe('LoadPreferences', () => {
   // `Effect.runPromise(effect)` runs an Effect and returns a Promise of its
   // result. An Effect is only a description of work until something runs it.
-  // In the app the Foldkit runtime does that. In a test, this call does.
+  // In the app the Effect UI runtime does that. In a test, this call does.
   test('reads the saved tuning and A4', async () => {
     localStorage.setItem(STORAGE_KEY, '{"tuningId":"bass","a4":442}')
 
@@ -127,8 +127,9 @@ describe('SavePreferences', () => {
     )
   })
 
-  // The Command is silent in the port: there is no `FailedSavePreferences`
-  // to answer with. What is left to hold is that it does not fail.
+  // The Command is silent: it has no Message to answer with, so a save
+  // that could not be made is not told to `update`, and the choice stays
+  // in place for the visit. What there is to hold is that it does not fail.
   test('with site storage blocked, saving does not crash', async () => {
     blockStorage()
     await expect(save({ tuningId: 'drop-d', a4: 442 })).resolves.toBeDefined()

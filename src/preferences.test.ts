@@ -2,7 +2,7 @@
 //
 // Exercises `src/preferences.ts`: turning the saved JSON into preferences
 // and back, and reading the A4 that a person types. These are pure functions
-// tested with plain Vitest, and nothing here is Foldkit. Nothing here touches
+// tested with plain Vitest, and nothing here is Effect UI. Nothing here touches
 // storage either: reading and writing `localStorage` is tested in
 // `storage.test.ts`.
 //

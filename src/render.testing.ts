@@ -1,5 +1,4 @@
 // render.testing.ts: draws a page the way the build does, for tests.
-// (Effect UI spike.)
 //
 // `HtmlServer.renderToHtml` is what `layerHttp` runs for each request:
 // the root component, at the route `Router.static` gives it for the address.

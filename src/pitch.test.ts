@@ -2,7 +2,7 @@
 //
 // Exercises `src/pitch.ts`: finding the pitch in a buffer of samples, naming
 // the note, and measuring how loud the input is. These are plain functions
-// tested with plain Vitest. Nothing in this file is Foldkit, and the only
+// tested with plain Vitest. Nothing in this file is Effect UI, and the only
 // Effect in it is `Option`. The tests came with the tuner this app is a port
 // of and were moved to Vitest (the tuner design, "Tests").
 //
