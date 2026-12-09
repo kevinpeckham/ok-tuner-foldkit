@@ -22,9 +22,22 @@ import * as Crash from './crash'
 import { App } from './main'
 import { startOffline } from './offline'
 import { BrowserPlatform } from './platform'
-import { AppRoute } from './route'
+import { AppRoute, addressTheRouterKeeps } from './route'
 import { reportCrash } from './sentry'
 import './styles.css'
+
+// The address, before anything reads it. The Router rewrites an address
+// with a trailing slash, and drops its query string as it does. This makes
+// the same change first and keeps the query string and the fragment, so the
+// Router finds nothing to rewrite: see `addressTheRouterKeeps` in
+// src/route.ts. It comes before the visit counter starts, so the counter
+// and the Router read the same address. `replaceState` changes the address
+// bar and nothing else: no page load, no new entry for Back.
+Option.match(addressTheRouterKeeps(window.location), {
+  onNone: () => undefined,
+  onSome: address =>
+    window.history.replaceState(window.history.state, '', address),
+})
 
 startAnalytics(window.location.hostname)
 startSpeedInsights(window.location.hostname)

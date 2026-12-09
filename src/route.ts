@@ -26,6 +26,43 @@ export const pathToAppRoute = (path: string): AppRoute =>
     AppRoute.NotFound({ params: { '*': path } }),
   )
 
+// The three parts of an address the browser keeps apart, as
+// `window.location` gives them: `/how-to/`, `?from=bookmark`, `#mic`.
+type AddressParts = Readonly<{
+  pathname: string
+  search: string
+  hash: string
+}>
+
+// The address the Router will leave alone, when the one the visitor came
+// with is not it. `None` means the address needs no change.
+//
+// Why this exists. The Router does not keep an address with a trailing slash
+// (`/how-to/`) or a doubled one (`//how-to`): it counts it as a redirect and
+// puts the route's printed form in the address bar. A printed route holds
+// the path and the query fields the route declares, and these routes declare
+// none. So `/how-to/?utm_source=x` became `/how-to`, and the campaign fields
+// a visitor arrived with were lost: Vercel's visit counter reads the address
+// after the Router has started, and a reload asks for the shortened address.
+// (An address with no slash to remove keeps its query string: the Router
+// only reprints an address it redirects.)
+//
+// So the entry module (src/entry.ts) makes the same change first, and keeps
+// what the Router would drop. `resolve` says whether the Router would
+// redirect, and `printPath` gives the path it would redirect to, so the two
+// cannot disagree about which addresses change or what they change to. The
+// query string and the fragment are put back as they came.
+export const addressTheRouterKeeps = ({
+  pathname,
+  search,
+  hash,
+}: AddressParts): Option.Option<string> =>
+  Option.flatMap(AppRoute.resolve(pathname), resolved =>
+    resolved.redirected
+      ? Option.some(`${AppRoute.printPath(resolved.route)}${search}${hash}`)
+      : Option.none(),
+  )
+
 // The route a full address names. `parse` takes a path, not an address: it
 // reads `http://host/how-to` as an unknown path.
 export const hrefToAppRoute = (href: string): Option.Option<AppRoute> =>
