@@ -25,7 +25,6 @@
 // and one reading: `Scene.children(view)` lists the children a view places,
 // with the props each was given.
 import { Cause } from 'effect'
-import { Component } from 'effect/ui'
 import { HtmlLocator, HtmlScene } from 'effect/ui/html/testing'
 import { Locator, Scene } from 'effect/ui/testing'
 import { describe, expect, test } from 'vitest'
@@ -35,7 +34,6 @@ import {
   AppMessage,
   AppNoDeps,
   DetectInstallOffer,
-  ReportCrash,
   ShowInstallPrompt,
 } from './main'
 import { AppRoute, PAGE_HEADING_ID } from './route'
@@ -385,7 +383,9 @@ describe('add to home screen', () => {
 //
 // If the tuner's `update` or view throws, the runtime stops the tuner and
 // nothing else: the root draws the tuner's `fallback` where the tuner was,
-// and is told, so it can report the failure and change the page's title.
+// and is told, so it can change the page's title. The report to Sentry is
+// not the root's work: the runtime records the failure in its log, and the
+// log is what reports it (`src/crash.report.test.ts`).
 // The header, the footer and their links are the root's and go on working,
 // which is the difference from a crash of the whole app
 // (`src/crash.scene.test.ts`). `src/app.play.test.ts` makes a reading throw
@@ -398,16 +398,12 @@ describe('a failed tuner', () => {
       Cause.die(new Error('the reading threw')),
     )
 
-  test('the panel is drawn in the tuner’s place, and the failure is reported once', () => {
+  test('the panel is drawn in the tuner’s place, and the root issues no Command', () => {
     const s = failing()
-    // One report. `ReportCrash` carries the error's message and its stack;
-    // the stack is whatever this file's line numbers make it.
-    expect(s.pending).toHaveLength(1)
-    expect(s.pending[0]?.command.args).toMatchObject({
-      reason: 'the reading threw',
-    })
-    s.resolve(ReportCrash, Component.noop)
-      .expect(HtmlLocator.role('alert'))
+    // Nothing is pending: were the root to report the failure too, with a
+    // Command of its own, Sentry would be sent the same failure twice.
+    expect(s.pending).toHaveLength(0)
+    s.expect(HtmlLocator.role('alert'))
       .toHaveText(/The tuner has stopped.*Reloading the page starts it again\./)
       .expect(link('Reload the page'))
       .toHaveAttribute('href', '')
@@ -418,7 +414,6 @@ describe('a failed tuner', () => {
   // left out while the panel shows.
   test('the rest of the page is still there, the header and the footer, with the panel’s heading as the one heading', () => {
     failing()
-      .resolve(ReportCrash, Component.noop)
       .expect(link('OK Tuner').pipe(Locator.inside(HtmlLocator.role('banner'))))
       .toHaveAttribute('href', '/')
       .expect(Locator.attr('id', PAGE_HEADING_ID))
