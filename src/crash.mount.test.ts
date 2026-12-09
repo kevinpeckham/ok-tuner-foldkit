@@ -39,6 +39,7 @@ import { AppRoute } from './route'
 const ERROR_TEXT = 'thrown on purpose by the crash mount test'
 const APP_BUTTON = 'Crash the app'
 const APP_LINK = 'A plain link'
+const OUTSIDE_LINK = 'A link to another site'
 const HEADING = 'The tuner has stopped'
 
 // What the small app holds open, as the tuner holds the microphone: a
@@ -82,6 +83,7 @@ const Small = Html.component({
         .children(APP_BUTTON),
       // One of the site's own addresses, so the Router's routes parse it.
       h.a.attr('href', '/how-to').children(APP_LINK),
+      h.a.attr('href', 'https://example.com/').children(OUTSIDE_LINK),
     ),
 })
 
@@ -230,6 +232,15 @@ describe('a crashed app with our crash view', () => {
     await waitFor(() => bodyText().includes(APP_BUTTON), 'the small app')
 
     expect(isClickCancelled(linkNamed(APP_LINK))).toBe(true)
+  })
+
+  // A link to another site is not the Router's business, running or not:
+  // it has no route for the address, and the browser loads it.
+  test('before the crash, the Router leaves a link to another site to the browser', async () => {
+    boot()
+    await waitFor(() => bodyText().includes(APP_BUTTON), 'the small app')
+
+    expect(isClickCancelled(linkNamed(OUTSIDE_LINK))).toBe(false)
   })
 
   test('after the crash, a plain link is still cancelled, and so is dead', async () => {
