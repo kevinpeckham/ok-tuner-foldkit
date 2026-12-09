@@ -164,7 +164,7 @@ const sectionView = <M>(h: Html.H<M>, section: Section) =>
 // sections, and a link back to the tuner.
 export const view = <M>(h: Html.H<M>) =>
   h.div.class('max-w-prose').children(
-    pageHeading(h)
+    pageHeading(h, 'privacy')
       .class('mt-8 font-semibold text-slate-50 outline-none')
       .children('Privacy'),
     h.p

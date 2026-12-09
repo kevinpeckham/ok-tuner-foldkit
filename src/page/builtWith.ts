@@ -168,11 +168,11 @@ const groupView = <M>(h: Html.H<M>, group: Group) =>
 // The page. Children can be text and elements side by side, which is how a
 // link sits inside a sentence: the strings become text around the `<a>`.
 // A child can also be an array, so `Array.map(GROUPS, ...)` puts the groups
-// in among the fixed children. The heading is `pageHeading(h)`
+// in among the fixed children. The heading is `pageHeading(h, page)`
 // (src/page/link.ts): focus moves there when the page appears.
 export const view = <M>(h: Html.H<M>) =>
   h.div(
-    pageHeading(h)
+    pageHeading(h, 'built-with')
       .class('mt-8 font-semibold text-[20px] outline-none lg:text-[22px]')
       .children('Built with'),
     h.p

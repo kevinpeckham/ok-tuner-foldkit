@@ -521,7 +521,7 @@ export const AppNoDeps = Html.component({
                 // A change of page clears `hasTunerFailed`, so coming back
                 // draws this one again.
                 !model.hasTunerFailed &&
-                  pageHeading(h).class('sr-only').children('Tuner'),
+                  pageHeading(h, 'tuner').class('sr-only').children('Tuner'),
                 // A child is declared by calling its component with this
                 // view's `h` and what the parent decides for it. The
                 // runtime mounts an instance the first time the view

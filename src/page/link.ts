@@ -72,8 +72,20 @@ export const PageHeading = Html.ref('PageHeading', 'h1')
 // src/page also carry the class `outline-none`: focus arrives here from
 // code, not from the Tab key, and a ring round a line of text would suggest
 // it can be pressed.
-export const pageHeading = <M>(h: Html.H<M>) =>
-  h.h1.ref(PageHeading).id(PAGE_HEADING_ID).attr('tabindex', '-1')
+//
+// `page` is the heading's `key`: a name for the element among its siblings,
+// and each page gives its own. It decides whether the renderer makes a new
+// node. The renderer does not throw one page away and draw the next: it
+// compares the two views and changes what differs, and it keeps a node for
+// an element of the same tag in the same place. Several pages begin
+// `<div><h1>`, so without a key one `<h1>` would serve them all, with only
+// its text changing. The focus would then already be on the heading when
+// the next page arrived, focusing it again would do nothing, and a screen
+// reader would say nothing. A node is kept only for the same key, so a
+// heading keyed by its page is a new node on every new page, and the focus
+// arrives (src/app.mount.test.ts).
+export const pageHeading = <M>(h: Html.H<M>, page: string) =>
+  h.h1.key(page).ref(PageHeading).id(PAGE_HEADING_ID).attr('tabindex', '-1')
 
 // A plain anchor. `.attr('href', ...)` sets the address. The label is the
 // link's only child, a string, which becomes its text and so its accessible

@@ -180,7 +180,7 @@ export const panel = <M>(h: Html.H<M>, heading: 'plain' | 'page' = 'plain') =>
     h.div
       .attr('role', 'alert')
       .children(
-        (heading === 'page' ? pageHeading(h) : h.h1())
+        (heading === 'page' ? pageHeading(h, 'crash') : h.h1())
           .class(HEADING_CLASS)
           .children(HEADING),
         h.p.class('mt-3 text-slate-200').children(EXPLANATION),

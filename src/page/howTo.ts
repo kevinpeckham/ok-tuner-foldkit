@@ -56,7 +56,7 @@ const HOW_TO_TIPS: ReadonlyArray<string> = [
 // text to a line length that reads comfortably, now that the page is as
 // wide as the window (src/layout.ts).
 //
-// The heading is `pageHeading(h)` (src/page/link.ts), the heading that
+// The heading is `pageHeading(h, page)` (src/page/link.ts), the heading that
 // names this page: focus moves there when the page appears.
 //
 // The tips are mapped from `HOW_TO_TIPS` with Effect's `Array.map`, and the
@@ -77,7 +77,7 @@ export const view = <M>(h: Html.H<M>) =>
     h.section
       .class('leading-relaxed max-w-prose')
       .children(
-        pageHeading(h)
+        pageHeading(h, 'how-to')
           .class('font-semibold text-[24px] outline-none')
           .children('How to Use the Tuner'),
         h.p
