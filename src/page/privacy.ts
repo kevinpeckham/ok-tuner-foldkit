@@ -63,6 +63,17 @@ const SECTIONS: ReadonlyArray<Section> = [
       [
         'The site’s own pages and files are kept on your device too, so that the tuner opens without a connection. They are the same for every visitor and hold nothing about you. Clearing this site’s data in your browser removes them, and your saved tuning with them.',
       ],
+      // Since 0.18.0: Effect UI's Router scrolls a new page to its top and
+      // puts a page reached by Back or Forward where it was left. To do the
+      // second after a reload too, it keeps each page's scroll position in
+      // the tab's session storage, under the key `effect/ui/scroll`: a
+      // random key and two numbers for each of the last 50 pages. A browser
+      // empties session storage when the tab is closed. If the Router's
+      // scrolling is ever switched off (`scroll: false` in src/entry.ts),
+      // this paragraph goes.
+      [
+        'So that Back returns you to the place you left, your browser also remembers how far down each page you had scrolled. It forgets when you close the tab.',
+      ],
     ],
   },
   {

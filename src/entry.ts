@@ -115,9 +115,27 @@ if (container !== null) {
     Layer.provide(
       // The app moves focus to the new page's heading itself, as it always
       // has, so the Router's own focus reset and its spoken page title are
-      // switched off. It still scrolls: to the top on a new page, and back
-      // to where the reader was on Back.
-      BrowserRouter.layer({ routes: AppRoute, focus: false, announce: false }),
+      // switched off.
+      //
+      // It still scrolls: to the top on a new page, and back to where the
+      // reader was on Back. For that it keeps each page's scroll position
+      // in the tab's session storage, which the Privacy page says
+      // (src/page/privacy.ts).
+      //
+      // `restore: false` stops the Router's other kind of memory. By
+      // default it also saves every component's Model into the history
+      // entry when a page is left, and starts the components from that copy
+      // on Back, Forward and a reload. Nothing in this app is worth bringing
+      // back that way, and two things would be wrong if it were: a tuner
+      // restored as listening would open the microphone with no press of
+      // On / Off, and a page restored as "the tuner has failed" would say
+      // so over a tuner that works.
+      BrowserRouter.layer({
+        routes: AppRoute,
+        focus: false,
+        announce: false,
+        restore: false,
+      }),
     ),
     // The store for the preferences and the microphone.
     Layer.provide(BrowserPlatform),

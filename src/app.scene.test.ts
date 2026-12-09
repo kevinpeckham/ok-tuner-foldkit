@@ -245,6 +245,21 @@ describe('privacy page', () => {
       )
       .toExist()
   })
+
+  // Since 0.18.0. Effect UI's Router remembers how far each page was
+  // scrolled, so that Back returns a reader to the place they left, and it
+  // keeps the numbers in the tab's session storage. That is something saved
+  // in the browser, and this page's promise is to name everything that is
+  // (AGENTS.md, "Privacy").
+  test('says that the place on each page is remembered until the tab is closed', () => {
+    on(AppRoute.Privacy())
+      .expect(
+        paragraph(
+          'So that Back returns you to the place you left, your browser also remembers how far down each page you had scrolled. It forgets when you close the tab.',
+        ),
+      )
+      .toExist()
+  })
 })
 
 describe('built-with page', () => {
