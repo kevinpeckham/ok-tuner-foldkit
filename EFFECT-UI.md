@@ -10,19 +10,19 @@ Effect UI ships inside the `effect` package: `effect/ui`, `effect/ui/html`, `eff
 
 Look things up before writing them. The framework is weeks old, it changes in patch releases, and what an agent remembers about it is likely to be thin or wrong. The installed package is the reference, in this order:
 
-- `node_modules/effect/ai-docs/src/90_ui/`: the guides, written for agents. `index.md` lists the topics, each folder has an `index.md` and runnable examples. Read `01_basics/` first, then the folder for the task (`02_composition`, `07_browser`, `08_routing`, `09_server`, `10_testing`, `11_kit`).
+- `node_modules/effect/ai-docs/src/90_ui/`: the guides, written for agents. `index.md` lists the topics, each folder has an `index.md` (and the same text as `LLMS.md`) and runnable examples. Read `01_basics/` first, then the folder for the task (`02_composition`, `07_browser`, `08_routing`, `09_server`, `10_testing`, `11_kit`).
 - `node_modules/effect/src/ui/`: the source. Each module opens with a long comment that is its documentation. Ground truth for a signature.
-- `node_modules/effect/CHANGELOG.md`: what changed in the installed version.
+- The release notes on GitHub (`Effect-TS/effect`): what changed in a version. The package itself ships no changelog.
 - `node_modules/@effect/ui-devtools/README.md`: the devtools.
 
 A web page about Effect UI may describe another version. The package describes the one installed.
 
 ## It is experimental
 
-Every module of Effect UI is marked `@stability experimental`, which its authors define as "may receive breaking changes in patch releases". OK Tuner runs on it on purpose, to learn it. Three things follow.
+Every module of Effect UI is marked `@stability experimental` (the guides' `index.md` says so, and so does each module's source). The package does not say what the word promises. What it has meant in practice is that a patch release changes behaviour: 4.2.1 did. OK Tuner runs on it on purpose, to learn it. Three things follow.
 
 - `effect` and the `@effect/*` packages are pinned to exact versions in `package.json` and raised together.
-- An upgrade of `effect`, even a patch, is a change to review, not a chore. Read the changelog's `effect/ui` entries, then run the type check, the tests, the lint and a build, and try the built site in a browser: the tuner with a microphone, the picker and the menus with the keyboard, a page opened directly and by a link, Back, and the site offline. `FINDINGS.md`, "Upgrading Effect UI", lists what each past upgrade changed.
+- An upgrade of `effect`, even a patch, is a change to review, not a chore. Read the release notes' `effect/ui` entries, then run the type check, the tests, the lint and a build, and try the built site in a browser: the tuner with a microphone, the picker and the menus with the keyboard, a page opened directly and by a link, Back, and the site offline. The full list is in `AGENTS.md`, "Upgrading `effect`". `FINDINGS.md`, "Upgrading Effect UI", lists what each past upgrade changed.
 - The second lint pass switches off the two rules that warn about unstable and experimental APIs (`.oxlintrc.effect.json`). They would flag nearly every line.
 
 ## Project conventions
@@ -47,7 +47,7 @@ A Message says what happened, verb first and in the past tense: `ClickedPower`, 
 
 ### Update
 
-`update` is a record with one handler per Message: `{ ClickedPower: ($, message) => ... }`. `$` carries `$.model` and `$.props`. A handler returns the Model unchanged (`$.model`), a changed one (`$.evolve({ field: value })`, where a value may also be a function of the old one), and may add Commands (`.run(SomeCommand.make(args))`) and events (`.emit(Events.Something())`). A handler shared by several Messages or states is cut with `Def.update(...)`, as `startTuner` and `failWith` are in `src/tuner.ts`.
+`update` is a record with one handler per Message: `{ ClickedPower: ($, message) => ... }`. `$` carries `$.model` and `$.props`. A handler returns the Model unchanged (`$.model`), a changed one (`$.evolve({ field: value })`, where a value may also be a function of the old one), and may add Commands (`.run(SomeCommand.make(args))`) and events (`.emit(Events.Something())`). A handler shared by several Messages or states is cut with the definition's own `update` (`TunerDef.update('ClickedPower', $ => ...)` for one Message, `TunerDef.update($ => ...)` for any), as `startTuner` and `failWith` are in `src/tuner.ts`.
 
 Where a state union decides the answer, match on it exhaustively with the union's own `match` (`TunerState.match($.model.tuner, {...})`), so that a new state is a compile error until it is handled. A single tag test is fine where only one state matters.
 
@@ -104,12 +104,14 @@ Uppercase section headers (`// MODEL`, `// MESSAGE`, `// COMMAND`, `// UPDATE`, 
 
 ### Testing
 
-Four kinds, each named in its file name and kept beside the code it drives.
+Five kinds, each named in its file name and kept beside the code it drives.
 
 - **Story** (`*.story.test.ts`, `effect/ui/testing`): drives `update` with no DOM. Send Messages, assert on the Model, on the Commands issued and on which Subscriptions are listed, and resolve each Command with a result. A Story fails if a Command is left unsettled.
 - **`Story.explore`**: checks a rule over every order of a set of Messages and Command results to a given depth, and reports the shortest path that breaks it. Use it for a rule that must always hold ("the microphone is wanted only in `Starting` and `Listening`").
 - **Scene** (`*.scene.test.ts`, `effect/ui/html/testing`): drives one component through its view with accessible locators (`HtmlLocator.role('button', { name })`). This is where names, roles, states and classes are protected.
-- **Play** (`*.play.test.ts`): mounts the real component, children included, on a test host with a test clock, a memory Router and fake Layers. Use it for what crosses components or time: the microphone closing on leaving the page, the slow-start hint, navigation. `ssr(...)` renders a page and hydrates it, and fails on a mismatch.
+- **Play** (`*.play.test.ts`): mounts the real component, children included, on a test host with a test clock, a memory Router and fake Layers. Use it for what crosses components or time: the microphone closing on leaving the page, the slow-start hint, navigation.
+- **Hydration** (`ssr(...)` from `effect/ui/html/testing`, in `src/entry.server.test.ts`): renders a page as the build does and hydrates it as the browser does, and fails if the two drawings differ.
+- **Mount** (`*.mount.test.ts`): mounts the app with the real browser host (`BrowserHost.mount`) in happy-dom. Use it only for what the test host cannot show: the kit's portals and focus inside a popup, the browser Router taking a click, the crash screen replacing the app. happy-dom is not a browser: where focus lands after Tab, and anything about layout, is checked in headless Chrome.
 
 Read `node_modules/effect/ai-docs/src/90_ui/10_testing/` before writing one.
 
@@ -119,8 +121,8 @@ Read `node_modules/effect/ai-docs/src/90_ui/10_testing/` before writing one.
 - Use `Option` for absence in a Model and in domain values, not `null` or `undefined`. Prefix an Option-typed name with `maybe`. Handle it with `Option.match`.
 - Use Effect's modules in `pipe` chains (`Array.map`, `String.startsWith`). A native method is fine when called directly on a named variable.
 - `Array.isArrayEmpty` / `Array.isArrayNonEmpty`, not `.length === 0`. `Array<T>` or `ReadonlyArray<T>`, never `T[]`.
-- No `for` loops and no `let` for iteration: `Array.map`, `Array.filterMap`, `Array.reduce`.
-- No `switch`. A union's own `match`, or Effect's `Match`.
+- No `for` loops and no `let` for iteration: `Array.map`, `Array.filterMap`, `Array.reduce`. `src/pitch.ts` is exempt for speed (`AGENTS.md`, "Conventions").
+- No `switch`. A union's own `match`, or Effect's `Match`. Two places do not follow this yet: the crash-report log in `src/crash.ts` (two `switch` statements and a `for`, over the runtime's own log entries, which are not a union of ours) and `installControlView` in `src/view.ts`. Whether to bring them in line is an item in `docs/backlog.md`. Do not take them as a pattern.
 - Always braces for control flow.
 - Comments: this project is commented for teaching, which is the opposite of the usual rule. See `AGENTS.md`, "Conventions".
 
