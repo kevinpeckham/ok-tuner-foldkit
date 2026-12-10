@@ -6,29 +6,26 @@
 // tests never contact 1Password and need no `.env.local` (the Sentry design,
 // "Varlock and 1Password").
 //
-// The code is Foldkit's starter template, with one addition, the `css`
-// option: the file of the same name in
-// `repos/foldkit/packages/create-foldkit-app/templates/base/`.
+// What the tests are. The app is built with Effect UI (`effect/ui`), whose
+// `update` and view are pure functions, and whose test tools come in four
+// strengths. Each file's header says more; the short of it:
 //
-// What the tests are. Foldkit's `update` and view are pure functions, so its
-// two test styles need no browser and no running app (FOLDKIT.md,
-// "Testing"):
-//   - `src/story.test.ts` sends Messages to `update` and checks the Model
-//     and the Commands that come back.
-//   - `src/scene.test.ts` renders the view and finds elements by role and
-//     label.
-// The other test files check the plain modules (`pitch`, `tuning`,
-// `preferences`, `microphone`, `sentry`, `route` and storage), and
-// `src/view.test.ts` checks the page titles and canonical addresses, which
-// a scene cannot see.
+//   - a STORY (`*.story.test.ts`) sends Messages to `update` and checks the
+//     Model and the Commands that come back. No view is drawn.
+//   - a SCENE (`*.scene.test.ts`) draws the view from a Model and finds
+//     elements by role and name, as a screen reader would. Commands are
+//     answered by hand.
+//   - a PLAY (`*.play.test.ts`) mounts the component on a test host with
+//     its real Commands and Subscriptions, and stand-ins for the microphone
+//     and the address bar. Time is a clock the test moves.
+//   - a MOUNT (`*.mount.test.ts`) mounts it in happy-dom's document, for
+//     the few things only a document has: where the focus is, a key
+//     pressed on the page, and a link the browser Router takes.
 //
-// Two files do start a running app, because what they test is the Foldkit
-// runtime's doing. `src/app.runtime.test.ts` boots the real app in
-// happy-dom, clicks through its pages and switches the tuner on with a
-// stand-in for the microphone. `src/crash.runtime.test.ts` boots a small
-// app and crashes it, to see what a click does afterwards. The crash screen
-// (`src/crash.ts`) also has `src/crash.scene.test.ts`, a Scene like the
-// others.
+// `src/entry.server.test.ts` draws the pages as the build writes them and
+// hydrates each one. The other test files check the plain modules (`pitch`,
+// `tuning`, `preferences`, `microphone`, `sentry`, `route`, storage and the
+// rest), and `src/view.test.ts` the page titles and canonical addresses.
 
 // The same `defineConfig` idea as in `vite.config.ts`, from Vitest's own
 // entry point so that the `test` field is typed.
@@ -38,19 +35,20 @@ export default defineConfig({
   test: {
     // Which files are tests: anything under `src` ending in `.test.ts` or
     // `.spec.ts`. Tests sit beside the code they cover. The pattern also
-    // keeps Vitest out of `repos/foldkit/`, the vendored Foldkit source,
-    // which has test files of its own.
+    // keeps Vitest out of every other folder, `node_modules` and the
+    // worktrees under `.claude` among them.
     include: ['src/**/*.{test,spec}.ts'],
     // Tests do not run in a browser, so there is no real `window` or
     // `document`. happy-dom is a simulated browser environment that supplies
     // them. Some tests need one: `sentry.test.ts` calls `initSentry`, which
     // reads `window.location.hostname` (it is `localhost` here),
-    // `storage.test.ts` uses `localStorage`, and the two `runtime` tests
-    // have a Foldkit runtime draw into the document and click its links.
-    // `app.runtime.test.ts` also uses its `history` and `location`.
+    // `storage.test.ts` uses `localStorage`, `entry.server.test.ts` parses
+    // the pages with its `DOMParser`, and the two `mount` tests draw into
+    // the document, move the focus and click links. `crash.mount.test.ts`
+    // also uses its `history` and `location`.
     environment: 'happy-dom',
-    // Files run before each test file. This one registers Foldkit's Scene
-    // matchers: see `src/vitest-setup.ts`.
+    // Files run before each test file. This one has nothing to do at
+    // present: see `src/vitest-setup.ts`.
     setupFiles: ['./src/vitest-setup.ts'],
     // Vitest gives a test an empty string for any stylesheet it imports,
     // because a test has no use for styles. That includes a stylesheet
@@ -60,14 +58,5 @@ export default defineConfig({
     // import is let through. Nothing is compiled: `?raw` is the file's
     // text, and no test imports the stylesheet as a stylesheet.
     css: { include: [/\/src\/styles\.css\?raw$/] },
-    server: {
-      deps: {
-        // By default Vitest leaves packages in `node_modules` to Node to
-        // load as they are. A package named here is run through Vite's own
-        // pipeline instead, like the app's source. The starter template
-        // lists the three Foldkit packages.
-        inline: ['foldkit', '@foldkit/ui', '@foldkit/devtools'],
-      },
-    },
   },
 })

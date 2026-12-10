@@ -11,18 +11,19 @@
 //
 //   src/view.ts   draws the word in the detail line, the needle's colour,
 //                 the lit chip's colour and the green zone of the bar
-//   src/main.ts   keeps, inside the `Listening` state, what the live region
+//   src/tuner.ts  keeps, inside the `Listening` state, what the live region
 //                 says (the `announcer` field), stepping it in `update` each
 //                 time a reading arrives
 //
-// The view imports main.ts, so main.ts cannot import the view. The rule is
-// here, below both, and each of them calls `intonationOf`. That is the
+// The view imports tuner.ts, so tuner.ts cannot import the view. The rule
+// is here, below both, and each of them calls `intonationOf`. That is the
 // whole point of the file: what is spoken and what is shown come from one
 // function, so they cannot disagree.
 //
-// The only Foldkit in this file is the idea that state lives in the Model.
-// `Announcer` is a Schema, as every field of the Model must be (FOLDKIT.md,
-// "Project Conventions"), and `stepAnnouncer` is a pure function from the
+// The only Effect UI in this file is the idea that state lives in the
+// Model. `Announcer` is a Schema, as every field of a Model must be
+// (EFFECT-UI.md, "Project conventions"), and `stepAnnouncer` is a pure
+// function from the
 // old value to the new one, which is what lets `update` stay pure and lets
 // the tests step it with no clock: time is counted in readings.
 //
@@ -31,7 +32,7 @@
 
 // `Option` is Effect's "maybe a value", used in place of null. `Schema`
 // describes a shape at runtime and gives the TypeScript type as well: see
-// MODEL in src/main.ts.
+// MODEL in src/tuner.ts.
 import { Option, Schema } from 'effect'
 
 // "E2", "F sharp 3": a note's name as it should be spoken.
@@ -128,8 +129,8 @@ export const intonationWord = (intonation: Intonation): string =>
 //     short while. A string hovering at the edge of in tune flips state
 //     several times a second, and none of those flips is spoken.
 //
-// "Held steady for a while" needs memory, and in a Foldkit app memory is a
-// field of the Model. The `Announcer` below is that field. `update` steps
+// "Held steady for a while" needs memory, and in an Effect UI app memory is
+// a field of a Model. The `Announcer` below is that field. `update` steps
 // it once for each reading (`stepAnnouncer`), so time is counted in
 // readings and no clock is involved.
 
@@ -152,7 +153,7 @@ export const announcementText = ({ midi, intonation }: Announcement): string =>
 
 // How many readings in a row must show the same note and state before it
 // is spoken. A reading comes every 50 ms (`READING_INTERVAL` in
-// src/main.ts), so seven is 0.3 seconds from the first of them to the
+// src/tuner.ts), so seven is 0.3 seconds from the first of them to the
 // last, and 0.35 from the last reading that showed something else. Why
 // seven:
 //   - A string at the edge of in tune flips from one reading to the next,
@@ -165,7 +166,7 @@ export const announcementText = ({ midi, intonation }: Announcement): string =>
 // every 0.35 seconds, however the readings behave.
 export const ANNOUNCEMENT_HOLD_READINGS = 7
 
-// The memory. A field of the `Listening` state in src/main.ts.
+// The memory. A field of the `Listening` state in src/tuner.ts.
 //   maybeSpoken     what the live region says now, if anything. The view
 //                   draws this and nothing else from the announcer.
 //   maybeCandidate  what the screen showed at the last reading, if it

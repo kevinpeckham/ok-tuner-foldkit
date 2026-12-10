@@ -14,8 +14,9 @@ import manifestText from '../public/manifest.webmanifest?raw'
 import robots from '../public/robots.txt?raw'
 import sitemap from '../public/sitemap.xml?raw'
 import vercelConfig from '../vercel.json'
-import { DOCUMENT_HEAD, NOT_FOUND_PATH, pagePaths } from './entry.server'
-import { AppRoute, tunerRouter } from './route'
+import { NOT_FOUND_PATH, pagePaths } from './pages'
+import { INDEX_HTML as DOCUMENT_HEAD } from './render.testing'
+import { AppRoute } from './route'
 import { SENTRY_DSN } from './sentry'
 import { MANIFEST_PATH, SITE_NAME, SITE_ORIGIN, THEME_COLOR } from './site'
 import styles from './styles.css?raw'
@@ -100,7 +101,7 @@ describe('vercel.json headers', () => {
       `connect-src 'self' ${new URL(SENTRY_DSN).origin}`,
     )
     // Stylesheets from the site only. The one allowance is for `style`
-    // attributes on elements, which the tuner's needle and Foldkit's
+    // attributes on elements, which the tuner's needle and the kit's
     // components set: without it the page broke in a browser.
     expect(directive('style-src')).toBe("style-src 'self'")
     expect(directive('style-src-attr')).toBe("style-src-attr 'unsafe-inline'")
@@ -329,7 +330,7 @@ describe('manifest.webmanifest', () => {
   // equal to the start address, and never changed, or a phone would take
   // an update for another app.
   test('starts at the tuner, and covers the whole site', () => {
-    expect(manifest.start_url).toBe(tunerRouter())
+    expect(manifest.start_url).toBe(AppRoute.Tuner.href())
     expect(manifest.id).toBe(manifest.start_url)
     expect(manifest.scope).toBe('/')
     expect(pagePaths.every(path => path.startsWith(manifest.scope))).toBe(true)

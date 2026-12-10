@@ -4,9 +4,38 @@ Gotchas and insights from building OK Tuner: what a tool, a pattern or our own p
 
 Rules to follow belong in [`AGENTS.md`](./AGENTS.md). Planned work belongs in [`docs/backlog.md`](./docs/backlog.md). The designs in `docs/superpowers/specs/` record what was decided before each build; this file records what was learned during and after.
 
-Sections: [Why it is built this way](#why-it-is-built-this-way) · [Foldkit and Effect](#foldkit-and-effect) · [Testing](#testing) · [Sentry](#sentry) · [Varlock and the build](#varlock-and-the-build) · [The page and its assets](#the-page-and-its-assets) · [Vercel and domains](#vercel-and-domains) · [The dev server and the VM](#the-dev-server-and-the-vm) · [Tooling and process](#tooling-and-process)
+Sections: [Why it is built this way](#why-it-is-built-this-way) · [Effect UI](#effect-ui) · [Foldkit, until 0.17.0, and Effect](#foldkit-until-0170-and-effect) · [Testing](#testing) · [Sentry](#sentry) · [Varlock and the build](#varlock-and-the-build) · [The page and its assets](#the-page-and-its-assets) · [Vercel and domains](#vercel-and-domains) · [The dev server and the VM](#the-dev-server-and-the-vm) · [Tooling and process](#tooling-and-process)
+
+**Since 0.18.0 the app runs on Effect UI, not Foldkit** ("The app moved from Foldkit to Effect UI", below). This file is a dated log, so the older entries are kept as they were written. Where the port changed what an entry says, a last line beginning "On Effect UI:" says whether it still holds, no longer applies, or what replaced it. An entry with no such line is about something the port did not touch.
+
+File names in entries dated before 2026-12-09 are the names of that day. `src/main.ts` held the whole app: it is now the root component, and the tuner is `src/tuner.ts`. `src/story.test.ts` and `src/scene.test.ts` became `src/tuner.story.test.ts`, `src/main.story.test.ts`, `src/tuner.scene.test.ts` and `src/app.scene.test.ts`. `src/app.runtime.test.ts` and `src/crash.runtime.test.ts` became `src/app.play.test.ts`, `src/tuner.play.test.ts`, `src/tuner.mount.test.ts` and `src/crash.mount.test.ts`. `FOLDKIT.md` and the copy of Foldkit's source in `repos/foldkit/` are gone from the repository, and `EFFECT-UI.md` stands where the first was.
 
 ## Why it is built this way
+
+### The app moved from Foldkit to Effect UI (2026-12-09, Effect UI)
+
+- **What happened.** Foldkit was retired in favour of Effect UI, a framework of the same shape that ships inside the `effect` package (`docs/sveltekit-to-foldkit-playbook.md`, "Foldkit became Effect UI"). OK Tuner was ported to it as a spike on 2026-12-04, on `effect` 4.2.0, and the port was finished on 2026-12-09, on 4.2.1, as version 0.18.0.
+- **The first decision was to wait (2026-12-04).** That was my recommendation and Kevin took it. The reasons: nothing in the app needed the new framework, Foldkit 0.x still received critical fixes, and Effect UI was days old. Three things were to be waited for: an upgrade guide, a Listbox in the kit or a screen reader's acceptance of the combobox that stands in for it, and a public hook for unhandled failures.
+- **It was reversed five days later (Kevin, 2026-12-09).** "This app is meant to test new technologies anyway, and FoldKit is permanently retired, so Effect UI is where we're heading. So let's bring it to production and learn from it." The recommendation had weighed the app as a product that should not be disturbed. Kevin weighs it as the place where a new thing is tried first, and by that measure waiting learns nothing.
+- **None of the three conditions was met, and each was answered another way.** There is no upgrade guide, so this file keeps our own ("Upgrading Effect UI", below). The picker is a combobox and no person has heard it with a screen reader yet ("What is still unheard", below). There is no hook for failures, and the runtime's log does the job ("The runtime's log is the crash hook", below).
+- **What it cost, in numbers.**
+  - The script is 553 kB, 193 kB gzipped, where `main`'s is 530 kB and 170 kB. A first visit to `/` is 13% more bytes on the wire (175,755 against 155,425, Brotli, measured during the port).
+  - The tuner's page is 18.2 kB of HTML where it was 13.1 kB: the picker's eleven options are in the page, inside a closed popup, and each file carries the Model it was drawn from.
+  - Nearly all of the tests that touch the framework were written again. Of the 1,072 tests on `main`, 293 were ported, 742 were already protected by a test the port had (most of them the tests of the pure modules, which did not change), and 37 test something that no longer exists. The suite is now 1,127 tests in 29 files.
+  - The change to `src/` is 9,752 lines added and 14,185 removed, tests included.
+  - One new thing is saved in the browser, and the Privacy page had to say so ("The Router has two kinds of memory", below).
+  - Nothing checks the conventions by machine any more: Foldkit's lint plugin has no successor yet.
+- **What it gained.**
+  - The microphone is closed by the runtime in every case, a failure included, and the app's own list of open streams is gone ("A live resource is a scoped Effect inside a Subscription", below).
+  - A failure of the tuner no longer takes the site down: the header, the footer and the other pages go on working.
+  - 28 Message tags became 24, 17 in the tuner and 7 in the root. The wrappers round a child's Messages are gone, and so are the Messages that carried nothing and only said a Command had ended.
+  - axe-core finds nothing on any of twelve screens. On `main` it had one finding on two of them, the open list and the open menu.
+  - Tests of the running app (`*.play.test.ts`) and of hydration (`ssr`) are the framework's own tools, where they were written by hand.
+- **What a visitor may notice** is listed under "The kit's Select", "The kit's Popover" and "Tab in a popup is the browser's own", below. The one loss that was accepted knowingly: Alt+ArrowDown no longer opens the tuning list.
+- **How it was checked.** Every browser check that had been run on `main` was run on both builds, and each difference was fixed or written down. Counts of checks passed, port against `main`: the screen-reader walk 76 and 69, layout 164 and 164, the picker while off 91 and 91, the settings menu while off 82 and 80, Add to Home Screen 54 and 53, addresses 142 and 142, hydration 52 on the port, the Content Security Policy 13 on the port, and the offline check 91, three times: on the port alone, and on an upgrade to it from `main`'s build and from the build that was live.
+- **Checked last, on the finished branch.** Every browser check was run once more on the build of the last source commit, and all passed. A microphone that fails for an unexpected reason was tried in headless Chrome with Sentry's address answered by the check: on the live hostname one report, named after the browser's error and grouped by it; for a refusal none; on another hostname none. The preview that Vercel built from the branch was read through Vercel's own signed-in fetch: version 0.18.0, `X-Robots-Tag: noindex`, and the security policy as `vercel.json` has it.
+- **Not checked.** No real screen reader and no real phone. No report has been received by Sentry from a deployment of the port, because only the live hostnames report: the first one that arrives after the merge is the proof.
+- **Where.** `EFFECT-UI.md` for the conventions; the section "Effect UI", below, for what was learned.
 
 ### The tuner works offline: a service worker keeps one build's files, whole (2026-12-01, offline)
 
@@ -124,6 +153,7 @@ Version 0.15.0 made the site installable and added the "Add to Home Screen" cont
 - **What it costs.** `InstallPrompts` appears in the types: `init`'s, `update`'s return type and the subscriptions' (`AppServices` in `src/main.ts`). That is also the gain: leave `resources` out of `src/entry.ts` and it does not compile.
 - **It is still state outside the Model,** the second piece after the microphone's streams. `update` and the view cannot reach it: they are not Effects and cannot ask for a service.
 - **Where.** THE HELD EVENT in `src/install.ts`; `resources` in `src/entry.ts`.
+- **On Effect UI:** still true, by another route. The service is provided by `Component.provide` on the root component (`App` in `src/main.ts`), where Foldkit took it as `resources` in `src/entry.ts`. The two events are Subscriptions of the root, and the two Commands are `Command.Service` classes whose Layers are provided with it. The requirement is inferred and no longer written into three types by hand. No lint rule refuses a module variable now, so review does. It is the only state outside the Model that is left: the microphone's set of streams is gone ("A live resource is a scoped Effect inside a Subscription", under "Effect UI").
 
 ### The waiting line and the failure line are on the tuner's screen (2026-11-30, look)
 
@@ -203,6 +233,7 @@ Version 0.15.0 made the site installable and added the "Add to Home Screen" cont
 - **Tried and wrong: giving the route once.** With the route set at the start and never again, a browser check showed every page reached by a link filed under the page the visit began on.
 - **What it costs.** The app's script grew by 3.1 kB (0.7 kB as gzip). Vercel's script is a separate 20 kB file (7.3 kB when compressed with gzip here), fetched on the live site only. Vercel's pricing page gives the free tier 10,000 measurements over thirty days, shared by every project of the team, and says collection pauses for at least fourteen days once that is passed, with no charge. Vercel's documentation expects three to five from a visit, and each change of page that is measured adds more. No sample rate is set, by decision.
 - **Where.** `src/analytics.ts`; `src/page/privacy.ts`; `AGENTS.md`, "Privacy"; `docs/superpowers/specs/2026-11-26-speed-insights-design.md`.
+- **On Effect UI:** still true. `measuredRouteOf` works the route out from the address with the port's `hrefToAppRoute`. Where this entry says the Foldkit way would be a Command returned on `ChangedUrl`, the Message is now `ChangedRoute`, and the reasoning is unchanged. One difference in what is filed: `/how-to/` is now measured and counted as `/how-to`, because the Router rewrites the address.
 
 ### A chosen tuning changes only the tuning (2026-11-28, tuner)
 
@@ -217,6 +248,7 @@ Version 0.15.0 made the site installable and added the "Add to Home Screen" cont
 - **What a screen reader is given.** After a choice, focus is back on the picker, whose name is the new tuning ("Tuning: Bass - Standard", focused, in Chrome's accessibility tree). Nothing else has changed, so nothing else needs saying. The backlog's item about a start that was not announced went with its cause, and so did the one about On / Off switching off after a choice.
 - **No hint was added to the pedal.** Off with a tuning chosen is the picture of a first visit with other letters on the chips: dimmed strings over an unpressed "On / Off". Looked at on screenshots at 1280 and 375 px.
 - **Where.** `foldTuningListboxOutMessage`, `startTuner` and the `ClickedPower` handler in `src/main.ts`; "choosing a tuning never starts the tuner" in `src/story.test.ts`; "controls" in `src/scene.test.ts`; `src/page/howTo.ts` and `src/page/privacy.ts`; the design is `docs/superpowers/specs/2026-11-26-tuning-choice-does-not-start-design.md`.
+- **On Effect UI:** still true. The handler is `PickedTuningSelect` in `src/tuner.ts`, which does not read `$.model.tuner`. The tests are "choosing a tuning never starts the tuner" in `src/tuner.story.test.ts`, which now reads which Subscriptions are listed where it asked the managed resource, and "controls" in `src/tuner.scene.test.ts`. What a screen reader is given changed: the picker is a combo box named "Tuning" whose value is the tuning, not a button named "Tuning: Bass - Standard". And one thing is new: a letter typed on the closed picker is a choice ("The kit's Select", under "Effect UI").
 
 ### The settings menu works while the tuner is off, and never starts it (2026-11-28, tuner)
 
@@ -233,6 +265,7 @@ Version 0.15.0 made the site installable and added the "Add to Home Screen" cont
 - **What a screen reader is given.** While off the button is "Tuner settings", not disabled, not expanded (Chrome's accessibility tree). Open, it is expanded, the panel is a group of the same name and the field is "A4 (Hz)", focused. None of the names changed.
 - **Words a visitor reads.** The how-to page's tip about the menu and the Privacy page's sentence about what switches the tuner on were read against the new behaviour and left as they are: both are still true, because A4 does not switch anything on.
 - **Where.** `areControlsDisabled`, `settingsMenuLook` and `settingsMenuView` in `src/view.ts`; the comments at `applyA4Input` and `foldA4PopoverOutMessage` in `src/main.ts`; "the settings menu while the tuner is ..." in `src/story.test.ts`; "controls" and "the settings menu, with the tuner ..." in `src/scene.test.ts`; the design is `docs/superpowers/specs/2026-11-26-settings-while-off-design.md`.
+- **On Effect UI:** still true. The handlers are `UpdatedA4Input` and the two `Requested...SettingsPopover` handlers in `src/tuner.ts`, and none reads the tuner's state. The panel is a dialog that is not modal, where it was a group, and the control's input is `disabled`, not `isDisabled`. Tab from the field now closes the menu and goes on to On / Off, and Shift+Tab leaves it open behind the settings button ("Tab in a popup is the browser's own", under "Effect UI"). Closing still puts a half-typed value back.
 
 ### Choosing a tuning switches the tuner on, by the same code as the button (2026-11-28, tuner)
 
@@ -266,6 +299,14 @@ Version 0.8.0 made the tuner usable without sight, and nobody listened to it: no
 10. **Voice control.** Saying "click Guitar Standard", or "click Tuning", should reach the picker: its name contains the words on it.
 
 - **Where.** The backlog's "Screen readers and keyboard" section holds the known limits. The design is `docs/superpowers/specs/2026-11-26-screen-readers-design.md`.
+- **On Effect UI:** items 1 to 4, 7 and 9 stand as written: the live region, the chips and the spoken words did not change, and the browser checks found the same regions and the same announcements on both builds. Items 5, 6 and 8 describe the Foldkit controls and are replaced by the six below, which are what 0.18.0 changed and nobody has heard. Item 10 changed too: the picker's name is now "Tuning" alone, so "click Tuning" should reach it, and whether "click Guitar Standard" still does was not tried. With VoiceOver (Mac and iPhone), NVDA and TalkBack:
+  1. **The picker.** Is "Tuning", then "combo box", then the tuning spoken, and the tuning once?
+  2. **The open list.** Is each tuning spoken as the arrows move, with its place ("3 of 11") and "selected" on the chosen one? On a phone, can the options be swiped through and one chosen with a double tap?
+  3. **A letter typed on the closed picker.** The tuning changes with the list closed. Is the new tuning spoken?
+  4. **The settings menu.** What is spoken on entering: "Tuner settings, dialog", then "A4 (Hz)" and the number? Is anything spoken twice?
+  5. **Shift+Tab from the A4 field.** Focus goes to the settings button and the menu stays open. Is "Tuner settings, button, expanded" spoken, and is it clear that the menu is still open?
+  6. **The Add to Home Screen note on an iPhone.** The same two questions as for the menu: what is spoken on entering the dialog, and is anything spoken twice?
+- **Not on the list: a failed tuner.** Its panel is an alert whose heading also takes focus, which may be spoken twice. It cannot be made by hand, so a person cannot be asked to listen for it.
 
 ### The tuner says the note and which way it is off, a third of a second late (2026-11-27, screen readers)
 
@@ -295,6 +336,7 @@ Version 0.8.0 made the tuner usable without sight, and nobody listened to it: no
 - **The open list** is named by the Listbox after its button, which would say the chosen tuning twice on opening. The word has an id, and the view hands the Listbox an `aria-labelledby` for the list that points at it: the list is "Tuning". This relies on a later attribute replacing the Listbox's own (see "A later attribute replaces the one a component set", below).
 - **The settings button** keeps its `aria-label`: it shows only an icon, so there is no content to name it.
 - **Where.** `tuningPickerView` in `src/view.ts`; "what a screen reader is told" in `src/scene.test.ts`.
+- **On Effect UI:** still true of a button, and no longer of the picker. The picker is a combobox, whose content is its value, so its name is given from outside it: the word "Tuning" sits beside the button and both the button and the list point at it ("A combobox is named from outside it", under "Effect UI"). The kit's `Select` takes no `ariaLabel`: a name is an attribute the app writes on the element it hands the kit.
 
 ### A string chip shows a letter and is read with its octave, and a sharp is a word (2026-11-27, screen readers)
 
@@ -358,6 +400,7 @@ Version 0.8.0 made the tuner usable without sight, and nobody listened to it: no
 - **Why there is no footer.** Each of its links would need the `target` described under "A plain link does nothing after a crash", and none is what someone whose tuner has just stopped is after. The version is shown on its own, for someone who writes to us.
 - **Why the frame's classes moved to `src/layout.ts`.** The crash screen must look like the site without calling the app's `view`, which may be what threw, and must not fall behind when the look changes. The page ground, the `<main>` and the column are stated once and read by `view`, the header, the footer and the crash screen.
 - **Where.** `src/crash.ts`; `crash` in `src/entry.ts`; `src/layout.ts`; the design is `docs/superpowers/specs/2026-11-26-crash-screen-design.md`.
+- **On Effect UI:** the words, the alert, the link that reloads and the absent footer stand, and the runtime still logs the failure to the console. Three things changed. There are two cases now, a failed tuner and a failed root ("A failed child is replaced by its fallback, and focus has to be handed to it", under "Effect UI"). When the tuner fails the root is still running and a Command can run, so focus is moved to the panel's heading as well as the alert being given; after a failed root it is the alert alone, for the reasons given here. And there is no default screen behind ours: a fallback that throws leaves the page empty.
 
 ### A string chip is keyed by its tuning and its place, not by its note (2026-11-26, tunings)
 
@@ -388,6 +431,7 @@ Version 0.8.0 made the tuner usable without sight, and nobody listened to it: no
 - **What a visitor sees.** A start that needs no prompt took about 0.11 seconds in headless Chrome, so it never shows the line. The line's contrast against the pedal is 4.9:1 at its lowest. The pedal grew by the height of the line while it showed, until 0.7.2 kept its room ("A line that comes and goes must have its room kept", above). Since 0.14.0 the line is on the tuner's screen, not under the button, at 11.7 to 1.
 - **No cancel button.** The browser's prompt has one.
 - **Where.** `WaitBeforeSlowStartHint`, `startTuner` and `CompletedWaitBeforeSlowStartHint` in `src/main.ts`; `startHintView` in `src/view.ts`; "waiting for the microphone" in both test files; the design is `docs/superpowers/specs/2026-11-26-microphone-polish-design.md`.
+- **On Effect UI:** still true. `WaitBeforeSlowStartHint` is a `Command.make` in `src/tuner.ts`, the attempts are still numbered, and the line is drawn by `messagesView` in `src/view.ts`. The tests are "waiting for the microphone" in `src/tuner.story.test.ts` and `src/tuner.scene.test.ts`, and a Play that moves a test clock past 1.2 seconds ("the tuner, running" in `src/tuner.play.test.ts`).
 
 ### A missing, busy or lost microphone is not a fault (2026-11-25, microphone)
 
@@ -410,6 +454,7 @@ Version 0.8.0 made the tuner usable without sight, and nobody listened to it: no
 - **The 404 page keeps `noindex`** and has no canonical address. That is also how the build tells it apart: `renderDocument` is given the rendered page, not the request, so it reads the route back from the page's canonical address, and a page without one is the not-found page.
 - **The description is not in the view.** Foldkit's `Document` carries the title and the canonical address, and the runtime keeps both in step as the page changes. It has no field for a description, so `pageDescription` sits beside `pageTitle` and the build writes the tag. It does not change when the page changes inside the app, which only matters to a crawler, and a crawler loads each address fresh.
 - **Where.** `canonicalOf` and `pageDescription` in `src/view.ts`; `pageHead` in `src/entry.server.ts`; `vercel.json`; `public/robots.txt`, `public/sitemap.xml`; `src/site.test.ts`.
+- **On Effect UI:** still true of what is served: every page's head is the same, tag for tag, as on `main`. How it is made changed. The title, the description, the canonical link, the social tags and the not-found page's `noindex` are the root's `head` in `src/main.ts`, written into each file by the build and kept in step by the host as the page changes, the description included. `renderDocument` and `pageHead` are gone, and nothing reads the route back from a canonical address. The `X-Robots-Tag` rule in `vercel.json` is unchanged and was not exercised for the port: no local server applies a rule that depends on the host.
 
 ### The link-preview picture is taken by a script, not by the build (2026-11-25, going public)
 
@@ -433,6 +478,7 @@ Version 0.8.0 made the tuner usable without sight, and nobody listened to it: no
 - **Landmarks.** The `<header>` and `<footer>` sit beside the `<main>`, not inside it, so they are the page's banner and contentinfo. Foldkit's Scene follows the same rule: `role('banner')` does not find a header inside `<main>`.
 - **"Learn More".** The footer's link reads "Learn More" on screen, and carries " about privacy" off screen, so that it means something in a list of links. The visible words come first, so voice control still finds it by them. Superseded on 2026-11-30: the footer now has a plain "Privacy" link in its second row, and the sentence has no link.
 - **Where.** `src/header.ts`, `src/footer.ts`, `view` in `src/view.ts`; 'pages' in `src/scene.test.ts`.
+- **On Effect UI:** still true. Every page's heading is drawn with `pageHeading(h, page)` (`src/page/link.ts`) by the root's view or a function it calls, the tuner page's included, because the ref it carries resolves only in the component that focuses it. It is left out while the tuner's failure panel, which has a heading of its own, is shown. The tests are "pages" in `src/app.scene.test.ts` and "the headings a screen reader is given" in `src/app.play.test.ts`.
 
 ### The footer shows a version, not a commit (2026-11-25, footer)
 
@@ -452,6 +498,7 @@ Version 0.8.0 made the tuner usable without sight, and nobody listened to it: no
 - **An old page whose script is gone** shows the tuner with a dead On / Off and no message, where it used to be blank. How often Vercel produces that was not checked.
 - **Tried first.** A throwaway spike on a branch answered the open questions before the design was written: the views needed no change, and the saved preferences did (next entry).
 - **Where.** `src/entry.server.ts`, `src/entry.ts`, the `ssr` option in `vite.config.ts`, `outputDirectory` in `vercel.json`. The design is `docs/superpowers/specs/2026-11-25-prerender-design.md`.
+- **On Effect UI:** still prerendered, by other means: `HtmlServerVite.plugin` in `vite.config.ts`, `layerHttp` in `src/entry.server.ts`, the list of paths in `src/pages.ts`, and `HtmlHydrate.hydrate` in the browser ("The build writes a page as a file, and a script moves it into a folder", under "Effect UI"). Server rendering is experimental here too, as all of Effect UI is. There is no build id, so that cause of a renamed script is gone. A page added to `src/route.ts` must still be added by hand, now in two places: `pagePaths` and `scripts/pages.ts`.
 
 ### A prerendered page looks ready before it is (2026-11-25, prerender)
 
@@ -460,6 +507,7 @@ Version 0.8.0 made the tuner usable without sight, and nobody listened to it: no
 - **Why a state and not a flag.** The first version was a boolean, `isReady`, beside the tuner's state. FOLDKIT.md ("Code Style") asks for a union variant where a flag would allow combinations that mean nothing, such as "not ready" and "listening".
 - **What a visitor sees.** On a fast connection the button is alive before the page is first painted. On a slow one it is dimmed until the script has loaded.
 - **Where.** `TunerState` and `CompletedLoadPreferences` in `src/main.ts`; `powerButtonView` in `src/view.ts`; "before the app is running" in `src/scene.test.ts`.
+- **On Effect UI:** still true. `TunerState` and `CompletedLoadPreferences` are in `src/tuner.ts`, and the test is "before the app is running" in `src/tuner.scene.test.ts`. In `Booting` the picker and the settings button now carry the browser's `disabled`, written by the kit, and On / Off carries `aria-disabled`, written by the app. The rule about a union variant in place of a flag is in `EFFECT-UI.md`, "Code style".
 
 ### A prerendered page cannot start from what the browser has saved (2026-11-25, prerender)
 
@@ -469,6 +517,7 @@ Version 0.8.0 made the tuner usable without sight, and nobody listened to it: no
 - **What it costs.** A returning visitor with a saved tuning can see the default tuner first. Measured in headless Chrome: on a fast connection the saved tuning was in place before first paint; on a simulated 4G connection first paint came at 0.36 s and the saved tuning at 0.64 s. The simulation is rough and probably flatters it.
 - **The alternative** was to draw the tuning picker and the strings blank until the preferences were read. Then nobody sees a wrong tuning, and everybody sees an empty tuner.
 - **Where.** `init`, `LoadPreferences` and `CompletedLoadPreferences` in `src/main.ts`; `src/storage.test.ts`.
+- **On Effect UI:** still true. Effect UI has no Flags. The build writes the Model it drew from into the page and the browser starts from that copy, so the first Model must be the same for everyone. `LoadPreferences` is a `Command.Service` in `src/tuner.ts`, issued by the tuner's `init`.
 
 ### Leaving the tuner's page switches the tuner off (2026-11-25, routing)
 
@@ -476,12 +525,14 @@ Version 0.8.0 made the tuner usable without sight, and nobody listened to it: no
 - **What it costs.** Coming back from the how-to page, the tuner has to be switched on again.
 - **Checked.** In headless Chrome the microphone track read `live` on the tuner's page and `ended` straight after the link was clicked.
 - **Where.** `enterRoute` in `src/main.ts`; "routing" in `src/story.test.ts`.
+- **On Effect UI:** still true, with no code for it. The tuner is a child drawn only on its page, so leaving unmounts it, and the runtime closes its Scope and the microphone with it. `enterRoute` is gone. Coming back draws a new tuner, off, from the saved preferences. Held by "the app, running" in `src/app.play.test.ts`, from every state of the tuner, and seen in headless Chrome.
 
 ### The route is set in one place, by the address (2026-11-25, routing)
 
 - **Why.** A link click does not change the route. `update` answers `ClickedLink` with a Command that changes the address, the runtime then sends `ChangedUrl`, and only that sets the route. A click goes round the loop twice, and in return the back and forward buttons, which send `ChangedUrl` alone, need no code of their own.
 - **What follows.** A link is a plain `<a href>` with no handler. The runtime catches the click on the document, and leaves alone a modified click, a link whose `target` is another tab or frame, and a download link. A link to anything on the same origin counts as internal, so a link to a file such as `/favicon.svg` would be drawn as "Page not found".
 - **Where.** `ClickedLink`, `ChangedUrl` and `NavigateInternal` in `src/main.ts`; the `routing` option in `src/entry.ts`; `src/route.ts`.
+- **On Effect UI:** still true, and shorter. The browser Router follows a link its routes can read, so there is no `ClickedLink` and no navigation Command: a click changes the address, and `Router.subscription` sends `ChangedRoute`, the one Message that sets the route. Back and Forward arrive the same way. Whether a link to a file on the same origin is still drawn as "Page not found" was not tried.
 
 ### Reports are sent only from a list of our own hosts (2026-11-24, Sentry)
 
@@ -494,6 +545,7 @@ Version 0.8.0 made the tuner usable without sight, and nobody listened to it: no
 - **Why.** Three ways were weighed (the Sentry design, "Approaches"). Reporting from inside the microphone module is the least code, but it hides a side effect in a mapping function that `update` never sees. A Command returned by `update` shows in the devtools history and is tested like every other Command.
 - **What it needed.** `update` has to tell a refusal from a fault, so a microphone failure is a tagged union (`Refused`, `Unsupported`, `Unexpected`) and not a sentence. The view turns the kind into the sentence.
 - **Where.** `MicrophoneFailure` in `src/microphone.ts`; `ReportProblem` and `failWith` in `src/main.ts`.
+- **On Effect UI:** still true. `ReportProblem` is a `Command.Service` in `src/tuner.ts` with no `success` Schema, so `update` has no Message for its end. `failWith` is there too.
 
 ### The environment tag comes from the hostname (2026-11-24, Sentry)
 
@@ -512,16 +564,252 @@ Version 0.8.0 made the tuner usable without sight, and nobody listened to it: no
 - **Why.** Kevin picked it over one subscription that owns everything (which hides "starting" and "refused" inside a stream) and over wrapping the original engine in a custom element (which leaves the interesting logic outside Foldkit). It is the shape of Foldkit's `websocket-chat` example.
 - **What it costs.** Twenty Messages a second through `update` and the devtools history. The history limit is raised from 100 to 500 so it holds more than five seconds of readings.
 - **Where.** `managedResources.microphone` and `subscriptions.readings` in `src/main.ts`; `DEVTOOLS_MAX_ENTRIES` in `src/entry.ts`. The tuner design, "Approaches".
+- **On Effect UI:** no longer the shape. The microphone and its readings are one Subscription, with the microphone a scoped Effect inside it ("A live resource is a scoped Effect inside a Subscription", under "Effect UI"). That is close to the "one subscription that owns everything" that was turned down, with the objection met another way: "starting" and "refused" are still states of the Model, because opening and failing arrive as Messages. Twenty Messages a second still pass through `update`. `DEVTOOLS_MAX_ENTRIES` is gone: the devtools are Effect UI's and their settings are left as they come.
 
 ### Pitch detection runs in plain loops (2026-11-24, tuner)
 
 - **Why.** Each reading compares millions of samples. Foldkit's "no loops" rule yields here, as it does in Foldkit's own `examples/pixel-art/src/grid.ts`. The exemption is for `src/pitch.ts` alone.
+- **On Effect UI:** still true. The rule it is exempt from is in `EFFECT-UI.md`, "Code style".
 
 ### The note name stays blue-white when in tune (2026-11-24, tuner)
 
 - **Why.** The design said both "the note turns green in tune" and "colours match the original". In the live original the green class is overridden and never shows. Kevin looked at the result and kept it as it is.
 
-## Foldkit and Effect
+## Effect UI
+
+What was learned in moving the app to Effect UI and running it there, from 0.18.0 on. The conventions are in `EFFECT-UI.md`. The section after this one is what was learned on Foldkit.
+
+### Effect UI is experimental (2026-12-09, Effect UI)
+
+- **What the package says.** Every module under `effect/ui` is marked `@stability experimental`: the guides say so in one sentence (`node_modules/effect/ai-docs/src/90_ui/index.md`), and each module's source carries the mark. In 4.2.0 the mark was `unstable`. The package does not say what either word promises.
+- **What it has meant.** Behaviour changed in a patch release: see the next entry. So the risk the lint names is real.
+- **The lint rule is off, on purpose.** Effect's lint has a rule for each mark, `effecttsgo/unstable-api-usage` and `effecttsgo/experimental-api-usage`, and its `correctness` preset switches both on. The whole app is written on Effect UI, so the second fired on nearly every line once 4.2.1 had changed the mark, and a warning fails the lint. Both are off in `.oxlintrc.effect.json`. A rule that flags everything checks nothing.
+- **What stands in for it.** The versions are exact in `package.json` and raised together. An upgrade is reviewed like a change of our own, with a list of what to try in a browser (`AGENTS.md`, "Upgrading `effect`"). A weekly task watches Effect UI's releases and reports on GitHub issue #36.
+- **Why it is accepted.** Kevin, 2026-12-09: the app exists to try new technology early ("The app moved from Foldkit to Effect UI", at the top of this file).
+- **Where.** `.oxlintrc.effect.json`; `package.json`; `EFFECT-UI.md`, "It is experimental".
+
+### Upgrading Effect UI (2026-12-09, Effect UI)
+
+One part for each upgrade, newest first. Add to it in the pull request that upgrades.
+
+- **4.2.0 to 4.2.1 (2026-12-09).** A patch release, and four things changed for this app.
+  - **An address with a doubled slash.** On 4.2.0 the Router read `//how-to` as no page. On 4.2.1 it is the how-to page again, as it was on Foldkit, and the test that compares the worker's reading of an address with the Router's passes without an exception for it (`src/worker/decide.test.ts`).
+  - **The stability mark.** Every module went from `unstable` to `experimental`, which is a different lint rule (the entry above).
+  - **A popup is no longer left open behind focus.** On 4.2.0 the spike found that a popup could stay open with focus elsewhere on the page. On 4.2.1 a popup closes once focus is on neither it nor its button ("Tab in a popup is the browser's own", below).
+  - **The picker ignores a key pressed with Alt, Control or Command.** Alt+ArrowDown therefore no longer opens the tuning list. It did on 4.2.0 and on Foldkit ("The kit's Select", below).
+- **How these were found.** The suite found the first and the lint the second. The other two were found by walking the built site in headless Chrome with the scripts that had been run on `main`. Nothing in the suite would have shown them.
+- **What was read.** The package ships no changelog. The differences above were seen in the app, not read from release notes.
+- **Where.** `AGENTS.md`, "Upgrading `effect`", for the list of what to try.
+
+### The runtime's log is the crash hook (2026-12-09, Effect UI)
+
+- **What is missing.** Foldkit handed its `crash.report` hook the error, the Model and the Message. Effect UI has no hook. A parent's `onFailure` and a `fallback` are given the failure's cause and nothing else. The spike reported from `onFailure` with a Command, and the report held an error rebuilt from text, no Model and no Message.
+- **What there is.** The runtime writes what it does to a service, `MessageLog`: an entry when a component mounts, when an `update` runs, when a Command ends, when a component unmounts and when one fails. A mount's and an `update`'s entries hold the Model, an `update`'s holds the Message, and a failure's holds the cause. The package describes the service as a hook for development and tests.
+- **What was built on it.** `Crash.reportingLog(report)` is a `MessageLog` that remembers the last Model of each mounted component and the Messages a failure could still be traced to, and calls `report` when a `Failed` entry arrives. It keeps no history: a component that unmounts is forgotten.
+- **Which Message is "the" Message.** An `update` that throws: the Message it was given, which is on the failure's entry. A Command that fails: the Message whose `update` issued it (`issued.seq` names that entry). A view or a `head` that throws: the Message that made the component need drawing again (`causedBy`). A Subscription that fails: none. Those are the cases Foldkit's hook covered, and `src/crash.report.test.ts` holds each.
+- **The report's shape changed.** `model` is now one object per mounted component, keyed by its place in the tree: `/App`, `/App/Tuner[/]`, and the kit's picker and popups under the tuner. It holds what the one Model held, in another arrangement, and for the same failure it was smaller (5.6 kB against 7.4 kB). By counting levels, Sentry's depth of ten is still enough for it ("Crash reports flattened the Model", under "Sentry"): I did not read a report in Sentry to see it.
+- **One report for each component that fails,** where Foldkit sent one for the app. A visitor whose tuner fails, who goes to another page, comes back and fails again sends two.
+- **Report in one place only.** The root's `onFailure` handler and the fallbacks report nothing. A second report from either would send every failure twice.
+- **`record` must not throw.** The runtime calls it in the middle of its own work. `reportingLog` wraps its work in a `try`, so a reporter that fails is silent.
+- **A log must say it is on.** The runtime builds entries only for a log whose `enabled` is true. The log's own work was measured at about 0.1 microseconds an entry. What it costs the runtime to build each entry could not be told from the noise on a busy machine.
+- **Not seen.** A report from a deployed build. On `localhost` nothing is sent, and the check pointed the production hostname at a local server ("The live hostname can be pointed at a local server", under "Testing").
+- **Where.** THE REPORT in `src/crash.ts`; `ReportingLog` in `src/entry.ts`; `src/crash.report.test.ts`; "reports once, before the screen is drawn" in `src/crash.mount.test.ts`.
+
+### One `MessageLog`, shared with the devtools (2026-12-09, Effect UI)
+
+- **Symptom.** With the crash-report log provided, the devtools' inspector stayed empty in development.
+- **Cause.** `MessageLog` is one service, and a service has one provider. The devtools' Vite plugin provides its own log to a root that has none, and leaves alone a root that brings one.
+- **Fix.** `MessageLog.fanout([ReportingLog, DevTools.layer()])`: one log that passes every entry to each of the Layers it is given. It is used only in development.
+- **The devtools need a second package.** `@effect/ui-devtools` asks for `@effect/platform-node` as a peer, which is why that package is in the `devDependencies` of an app that runs in a browser. The spike installed the devtools without it and never ran them.
+- **Nothing of it is in a build.** The devtools are imported with a dynamic `import()` inside `if (import.meta.env.DEV)`, a branch the bundler drops from a build, so none of the devtools reaches a visitor and the built site is still one script.
+- **The trap in the other direction.** Anything else that provides a `MessageLog` to the root without going through `fanout` replaces the reporting log, and crash reports stop with nothing to say so.
+- **Where.** `Log` in `src/entry.ts`; `DevToolsVite.plugin` in `vite.config.ts`.
+
+### The Router has two kinds of memory (2026-12-09, Effect UI)
+
+- **Scroll positions.** The browser Router scrolls a new page to its top and puts the reader back where they were on Back, Forward and a reload. To do that it keeps, for up to 50 history entries, a random key and two numbers, in the tab's session storage under `effect/ui/scroll`, and the key in the history entry's state. It writes when a page is left. The browser empties session storage when the tab closes.
+- **Models.** By default (`restore: true`) it also saves the Model of every component into the history entry when a page is left, and starts the components from that copy on Back, Forward and a reload.
+- **Why the second is off.** A tuner restored as `Listening` opened the microphone on Back with no press of On / Off: seen in the spike, and held by a test since. A page restored as "the tuner has failed" would show the panel over a tuner that works. Nothing in this app is worth bringing back that way. `BrowserRouter.layer({ restore: false })` stops it for every component, and the tuner's own `restore: false` in `Component.define` stays as a second lock, on purpose: it is the one that matters if the first is ever removed.
+- **Why the first is on.** Decided on 2026-12-09 by the agent doing the port, and put to Kevin in the pull request as his to reverse, between two ways of keeping the Privacy page true: say what is kept, or pass `scroll: false` and write our own scroll to the top, as the Foldkit app had. The Router's scrolling is part of what the port is meant to learn from, so it stays, and the Privacy page gained a sentence: "So that Back returns you to the place you left, your browser also remembers how far down each page you had scrolled. It forgets when you close the tab."
+- **The rule it comes from.** A framework can save things in the browser that the app never asked for. `AGENTS.md` requires the Privacy page to say what is saved, so what the browser holds is looked at after every upgrade: session storage, local storage, the history entry's state, cookies, caches.
+- **What was measured,** in headless Chrome, with `restore` still at its default: session storage held the one key; the history entry's state held a counter and the scroll key, and an entry left by a link also held a copy of the root's Model; local storage held `oktuner.tuner` as before; there were no cookies. With `scroll: false, restore: false` session storage stayed empty and the entry held the counter alone. With the pair the app now uses, scrolling on and `restore` off, session storage held the one key, and every history entry held the counter and the scroll key and no Model, an entry left by a link included.
+- **The Router's focus and announcement are off too** (`focus: false, announce: false`), because the app moves focus to the page's heading itself, as it did on Foldkit. The Router's own were not tried.
+- **Where.** `BrowserRouter.layer` in `src/entry.ts`; `TunerDef` in `src/tuner.ts`; `src/page/privacy.ts`; "says that the place on each page is remembered until the tab is closed" in `src/app.scene.test.ts`; "Back to a page that was listening does not open the microphone" in `src/app.play.test.ts`.
+
+### The Router rewrites an address to its one form, and drops what it does not know (2026-12-09, Effect UI)
+
+- **Symptom.** `/how-to/?from=bookmark` became `/how-to` in the address bar. The visit was counted without its query string, and a reload lost it.
+- **Cause.** The Router prints the route it parsed and replaces the address with that. A trailing slash goes, which is wanted: it matches the canonical link. A query string the route does not declare goes with it.
+- **Fix.** `addressTheRouterKeeps` in `src/route.ts` makes the same rewrite first, before the app mounts, keeping the query string and the fragment. The Router then finds nothing to change.
+- **What a visitor sees.** `/how-to/`, `/how-to/?a=1` and `/how-to/#mic` become `/how-to`, `/how-to?a=1` and `/how-to#mic`. On Foldkit they were left as typed. A page is now counted under one address.
+- **Where.** `addressTheRouterKeeps` in `src/route.ts`, called from `src/entry.ts`; "addressTheRouterKeeps" in `src/route.test.ts`.
+
+### The kit's Select: what it draws and what it leaves to the app (2026-12-09, Effect UI)
+
+- **There is no Listbox in the kit.** The nearest thing is `Select`: a button with the role `combobox` that opens a list of options. The tuning picker is one.
+- **It is controlled.** Whether the list is open is a field of the tuner's Model (`isTuningOpen`). The Select asks with events (`RequestedOpen`, `RequestedClose`, `Picked`) and the tuner answers in `update`.
+- **Where focus is.** On the option itself, moving from option to option. Foldkit's Listbox kept focus on the list and pointed at an option with `aria-activedescendant`.
+- **Keys.** ArrowDown, ArrowUp, Enter and Space open it. In the list the arrows stop at the ends, where Foldkit's wrapped. Home, End, Enter, Space and Escape do what they did. Typing letters looks from the tuning after the chosen one, wraps, and forgets what was typed after 0.75 seconds.
+- **A letter typed on the closed picker picks at once,** list closed: the first tuning with that letter is chosen and saved, as in a `<select>` on Windows. That is new. The tuner does not start, because a pick never starts it.
+- **A pick of the tuning already chosen still arrives** when it is made from the list, as it did from the Listbox. The handler saves it again and changes nothing else ("choosing the tuning already chosen changes nothing, and saves it again" in `src/tuner.story.test.ts`).
+- **Since 4.2.1 it ignores a key pressed with Alt, Control or Command.** So Alt+ArrowDown, which the combobox pattern lists as optional, no longer opens the list. A handler of our own was tried and removed: opening the list from outside the kit put focus on the last tuning. Accepted as the one thing that got worse.
+- **A click outside the open list** puts focus back on the picker, and Shift+Tab in the list closes it with focus on the picker. On Foldkit the first left focus on the page and the second sent it to the top of the document.
+- **Before the app is running** the kit writes the browser's `disabled` on the button, where Foldkit wrote `aria-disabled`. Tab passes it by.
+- **The list is drawn in the browser's top layer,** as an element with the `popover` attribute. It stays where it is in the document, after its button, and the closed list stays in the page, hidden and out of the accessibility tree. That is part of why the tuner's page grew by 5 kB.
+- **A `popover` element brings the browser's own look:** a border, a background, padding. `POPOVER_RESET` in `src/view.ts` takes them off the backdrop and the positioner.
+- **The height is the app's to limit.** The kit measures the room between the button and the edge of the window and gives it as a CSS variable, `--available-height`. The list carries `max-h-(--available-height)` and scrolls inside it: nothing limits it otherwise. A fixed height (`max-h-64`) is still wrong, for the reason it always was: it is right for one window. Measured on the built site at 1366 by 768: the list opens upwards, needs 352 px and shows 352, with a row 30.5 px tall.
+- **The `z-10` and `z-20` classes are still there** on the backdrop and the positioner. Whether the top layer makes them unnecessary was not tried.
+- **Where.** `tuningPickerView` in `src/view.ts`; `PickedTuningSelect` and the two `Requested...TuningSelect` handlers in `src/tuner.ts`.
+
+### A combobox is named from outside it (2026-12-09, Effect UI)
+
+- **Symptom.** Chrome's accessibility tree gave the picker the name "Tuning" and the value "Tuning: Guitar - Standard". A screen reader would say the word twice.
+- **Cause.** On Foldkit the picker was a button, and a button is named by its content, so the word "Tuning:" sat inside it, off screen. A combobox is different: its content is its value, and its name is whatever the author gives it.
+- **Fix.** The word is an off-screen element beside the button (`#tuning-name`), and the button and the list both carry `aria-labelledby` to it. The button holds the tuning alone. Chrome now reads a combo box named "Tuning" whose value is "Guitar - Standard", and a list named "Tuning".
+- **The rule that still holds for a button.** `AGENTS.md`, "Screen readers and keyboard": a button with visible text takes no `aria-label`. The combobox is the stated exception.
+- **Not heard.** By the tree only. Whether a screen reader says the name, the role and the tuning in a sensible order, and the tuning once, is first on the list in "What is still unheard".
+- **Where.** `TUNING_NAME_ID` and `tuningPickerView` in `src/view.ts`; "the names and roles Chrome reads" in `src/tuner.scene.test.ts`.
+
+### The kit's Popover: a dialog that is not modal, and a portal that needs a role (2026-12-09, Effect UI)
+
+- **What it is.** The settings menu and the Add to Home Screen note are the kit's `Popover`. The popup has the role `dialog` and is not modal, and its button gains `aria-haspopup="dialog"`. On Foldkit the settings panel was a `group`. A screen reader will say "dialog" on entering.
+- **A nameless group stood round each open popup.** Chrome gives an element with the `popover` attribute the role `group` unless it has a role of its own. The kit marks the parts it draws itself (a Select's backdrop and positioner are `presentation`). A Popover's portal is drawn by the app, so the app gives it one: `PORTAL` in `src/view.ts` is a `<div role="presentation">`.
+- **Names.** The settings menu is named by `aria-label` on the popup. The note is named by its heading, drawn with the kit's `popover.title`.
+- **Where focus starts.** Left alone the kit puts focus on the first thing in the popup that Tab reaches. For the settings menu that is the A4 field, which is what is wanted. For the note it would be the Close button, past everything the note says, so the note is given `initialFocus` and takes focus itself.
+- **A field focused from code is still not selected.** The A4 field keeps its own Mount, `AttachA4SelectOnFocus`, which selects the text on focus, as on Foldkit ("The Popover's `focusSelector`, and a field focused from code", in the next section).
+- **Where focus goes on closing.** Escape, the Close button and a click outside all put focus back on the popup's button. On Foldkit a click outside left it on the page.
+- **Where.** `settingsMenuView`, `installNoteView` and `PORTAL` in `src/view.ts`; `src/tuner.mount.test.ts`.
+
+### Tab in a popup is the browser's own (2026-12-09, Effect UI)
+
+- **What changed underneath.** Foldkit moved an open panel to the start of `<body>`, so Tab from inside it followed the document to the top of the page, and the app took the key itself (`leaveOnTab`, `PressedTabInSettingsMenu`). The kit draws a popup in the browser's top layer and leaves it where it is in the document, after its button. Tab follows the document and the document is in the right order.
+- **So the app handles no key in a popup.** The handler and its Message are gone.
+- **What the kit adds.** A popup closes when focus is on neither it nor its button.
+- **What happens, seen in headless Chrome on 4.2.1.** From the A4 field, Tab closes the menu and focus goes on to On / Off, one press fewer than before. Shift+Tab from the field goes to the settings button and the menu stays open, with the button saying it is expanded: Tab goes back in, Enter or Space closes it, and Shift+Tab again leaves the button and closes it. In the note, Tab reaches Close, and Tab again closes the note and goes on to the next link.
+- **This is not what the spike found.** On 4.2.0 a popup could be left open behind focus.
+- **It was first recorded as a gap.** The menu no longer does what it did on `main`, where Tab closed it with focus on the settings button, and a test carried over from `main` was marked as expected to fail. The walk in Chrome showed what happens now, it was accepted, and the test was replaced by the one below.
+- **happy-dom does not move focus on Tab.** So the mount test shows the half it can: focus that leaves the menu for the page closes it. Where the key lands is checked in a real browser, and must be checked again after an upgrade.
+- **Where.** "the focus leaving it for the page closes it" in `src/tuner.mount.test.ts`.
+
+### Keys in a browser check are pressed at a person's pace (2026-12-09, Effect UI)
+
+- **Symptom.** A walk of the popups in headless Chrome failed now and then: Tab from the note's Close button, Shift+Tab out of a popup, End in a list that had just opened. The key was lost, or its move undone.
+- **Cause.** The kit settles focus over a frame or two after a popup opens or closes. A key sent in that instant arrives before focus has landed.
+- **How fast is too fast.** It happened with no gap between keys, and once at 15 ms. Never at 40 ms or slower, in eight walks of each popup.
+- **What to do.** Press those keys 150 ms apart in a check, and say so in the script. A person cannot press faster than that. Software that sends keys faster than a person, such as some switch and voice tools, could meet it: not tried.
+- **Where.** `picker-keys.ts` and the adapted scripts in the session's smoke folder, not in the repository.
+
+### `onPropsChange` is how a child acts on a change its parent made (2026-12-09, Effect UI)
+
+- **Symptom.** On an iPhone the note with the steps is open. The offer then changes kind, and the control that opened the note is no longer drawn. The note stayed open with nothing to close it. On Foldkit one `update` held both the offer and the note and closed the note in the same step. A test carried over from `main` found it.
+- **Why it is not obvious now.** The offer is the root's and arrives in the tuner as a prop. Whether the note is open is the tuner's. A component's `update` hears Messages, and a changed prop is not a Message.
+- **The bridge.** `onPropsChange: (props, previous) => Message | undefined`, in the component's logic. The runtime calls it with the new props and the ones before, and sends what it returns through `update` before the next render. The tuner compares the offers' tags and sends `ChangedInstallOffer`, which closes the note.
+- **Compare as little as possible.** Only a change of kind matters, so only the tags are compared. Comparing whole props would send a Message on every render in which the parent built a new object.
+- **Where.** `onPropsChange` and `ChangedInstallOffer` in `src/tuner.ts`; "the note, when the offer changes" in `src/tuner.scene.test.ts`.
+
+### A failed child is replaced by its fallback, and focus has to be handed to it (2026-12-09, Effect UI)
+
+- **Every child is a failure boundary.** When the tuner fails, the runtime closes it, draws the `fallback` the root gave in its place, and tells the root through `onFailure`. The header, the footer and the other pages go on working. On Foldkit any failure replaced the whole page.
+- **Focus was left on an element that had gone.** The tuner fails while focus is on On / Off. The button is removed, and in Chrome the next Tab went to the footer's first link, past the panel's two links. Shift+Tab reached them.
+- **Fix.** The root's `FailedTuner` handler issues `HtmlCommand.focus` on the page's heading ref, and the panel's heading is drawn with `pageHeading(h)`, so it carries that ref. Focus lands on "The tuner has stopped" and Tab goes on to the panel's links.
+- **A ref resolves only inside the component that issues the Command.** The fallback is drawn by the root's view, so the root can focus into it. A child's own elements could not be reached that way.
+- **Two first-level headings.** The page's own heading, "Tuner", is off screen and belongs to the root. With the panel showing there were two. The root now leaves its own out while `hasTunerFailed` is true, and puts it back when the tuner's page is entered again.
+- **The panel is still an `alert`,** and focus now moves to its heading as well. Whether a screen reader says it twice has not been heard.
+- **A fallback has no `head`.** For a failed tuner the root is still running and its `head` gives the title. For a failed root nothing is, and the runtime puts the title back to what it found when it started, which on a prerendered page is nothing. `Crash.keepTitle` sets the title and puts it back if it is emptied.
+- **A fallback that throws leaves the page empty.** There is no default screen behind it, as Foldkit had. So the root's fallback draws and keeps the title and does nothing else.
+- **A child with neither a fallback nor `onFailure` fails quietly.** The kit's picker and popups are placed that way. If one fails it is reported, nothing is drawn where it was, and the tuner carries on. Accepted for now, and in the backlog.
+- **After the root fails, a plain link is still dead.** The browser Router is still listening and cancels the click, with no app to tell. `target="_top"` on the crash screen's links is still what makes them work ("A plain link does nothing after a crash", in the next section). After a failed tuner only, the Router and the page's links work as usual.
+- **Where.** `FailedTuner` and the tuner's placement in `src/main.ts`; `Crash.panel`, `Crash.view` and `keepTitle` in `src/crash.ts`; "a failed tuner" in `src/app.scene.test.ts` and `src/main.story.test.ts`; `src/crash.mount.test.ts`.
+
+### A live resource is a scoped Effect inside a Subscription (2026-12-09, Effect UI)
+
+- **What replaced the managed resource.** Effect UI has no type of that name. A Subscription's Stream runs in a Scope of its own, which the runtime closes when the Subscription's key leaves the list. The microphone is opened by a scoped Effect inside the Stream of the `microphone` Subscription, and that Subscription is listed exactly while the Model is `Starting` or `Listening` (`wantsMicrophone`).
+- **So it is closed in every case with no code of ours:** on Off, on leaving the tuner's page (the tuner unmounts), on a lost device, and on a failure, because the runtime closes a failed component's Scope. Seen in a Play with a fake microphone that counts opens and closes, and in headless Chrome, where the track read `ended`.
+- **What went.** The module-level set of open streams, `closeOpenMicrophones`, the crash hook that called it, and about 150 lines of code and tests. The one piece of state outside the Model that is left is the install event.
+- **Opening and reading are one Stream.** A failure to open is an element of the Stream, a Message like any other, and so is a lost device. A Subscription's Stream cannot fail.
+- **The case the Foldkit app could not close** was a microphone that the browser handed over after the app had crashed. The Scope covers it, though not by interrupting: the wait for the browser cannot be interrupted (next entry), so it goes on until the prompt is answered, and a stream that then arrives is stopped at once, with its audio context. Seen in the simulated browser with a stand-in for `getUserMedia`, and not with a real permission prompt.
+- **Where.** `microphoneEvents` and `wantsMicrophone` in `src/tuner.ts`; `src/microphone.ts`; "the tuner, running" in `src/tuner.play.test.ts`; "lets go of what the app held open" in `src/crash.mount.test.ts`.
+
+### The first half of `acquireRelease` cannot be interrupted, so nothing in it may wait for ever (2026-12-09, Effect UI)
+
+- **Symptom,** found by an independent read of the code before the merge and then shown in headless Chrome: with an audio context whose `resume()` never settled, the tuner sat in "starting" with the stream open, and leaving the page did not close it. The track stayed `live` until the tab was reloaded.
+- **Cause.** `Effect.acquireRelease(acquire, release)` runs `acquire` uninterruptibly, so that a request to stop cannot land between getting a resource and registering its release. The runtime stops a Subscription by interrupting it. The whole start was the `acquire`: the permission prompt, the audio context, the resume, the wiring. An interrupt waited for all of it, and so for a Promise that never settled.
+- **Which waits are right to protect.** The permission prompt: a stream that the browser hands over late must still be caught and stopped, and abandoning the wait would leave it open with nothing holding it. The resume is the opposite case: the stream is already open, and nothing is gained by waiting.
+- **Fix.** `Effect.interruptible` round the resume alone (`resumeIfSuspended`). An interrupt lands there, the start ends as a failure, and the `Effect.onError` steps already round it close the context and stop the stream.
+- **What it does not fix.** While the visitor stays on the page, a resume that never settles still leaves the tuner in "starting" with On / Off unavailable, as it did on Foldkit. A reload clears it. In the backlog.
+- **Whether a browser does this** is not known. iOS can hand back a suspended context, which is why the resume is there at all; a resume that stays pending was made in the check by replacing `resume`.
+- **The rule.** Inside the first half of an `acquireRelease`, every wait is either one that must finish for the release to be registered, or marked interruptible with its own cleanup.
+- **Where.** `resumeIfSuspended` and `Microphone.layer` in `src/microphone.ts`; "a context that never wakes does not keep the microphone" in `src/microphone.test.ts`.
+
+### An element the focus is sent to needs a key, or the renderer reuses it (2026-12-09, Effect UI)
+
+- **Symptom,** found by the same read and shown in headless Chrome: Tuner, then Privacy, then Back. The page changed, the focus did not move, and no focus event fired, so a screen reader would have said nothing. On Foldkit the focus arrived on every page.
+- **Cause.** The renderer compares the old view with the new and keeps a node for an element of the same tag in the same place. Four of the five pages begin `<div><h1 id="page-heading">`, so one `<h1>` served them all, with its text changed. After the first change of page the focus was on it, and focusing an element that has the focus does nothing. The how-to page escaped only because its heading sits inside a `<section>`.
+- **Why no check caught it.** The Story test saw the focus Command issued. The browser checks asked where the focus was after a change of page, and it was on the heading. The question that matters is whether the focus arrived, which is an event, not a place.
+- **Fix.** `pageHeading(h, page)` gives the heading a `key`, the page's name. A node is kept only for the same key, so every page gets a heading node of its own.
+- **The rule.** Where a Command moves the focus to say that something changed, the element it lands on must be new when the thing is new: give it a key that changes with it. And test the arrival (`focusin`), not `document.activeElement`.
+- **Where.** `pageHeading` in `src/page/link.ts`; `src/app.mount.test.ts`, which mounts the whole app with the browser Router and follows links.
+
+### A failure's `causedBy` names the fact the chain began with, not the failed component's Message (2026-12-09, Effect UI)
+
+- **Symptom,** found by the same read and then by a test: a view that failed after a child's event was reported with the child's Message. For the tuner that would have been the Message inside the kit's `Select` when a tuning is chosen, and not the tuner's own `PickedTuningSelect`.
+- **Cause.** Every entry of the runtime's log that is a consequence carries `causedBy`, and it is the number of the fact the whole chain began with, however many steps lie between (`MessageLog.ts`, "Fields every entry has"). A click in a child that the child reports with an event is the child's entry; the parent's `update` and the parent's failed draw both name it.
+- **Fix.** For a failed view or head, the log looks first at the failed component's own last Message, and uses it if it belongs to the same chain: it is the fact, or it followed from it. Otherwise the draw came from somewhere else, most often a parent's new props, and the fact's Message is used as before.
+- **Where.** `messageBehind` and `ownMessageIn` in `src/crash.ts`; "a view that fails after a child's event" in `src/crash.report.test.ts`.
+
+### A service that fails to build fails the component that asked for it (2026-12-09, Effect UI)
+
+- **Symptom.** With site data blocked, the spike showed the crash panel where the tuner should be.
+- **Cause.** A component's services are Layers. Reading `localStorage` throws while `BrowserKeyValueStore.layerLocalStorage` is being built, and a Layer that cannot be built fails the component that needs it. On Foldkit the same throw was caught inside the two Commands.
+- **Fix.** The Layer is given a fallback where it is made: `layerLocalStorage.pipe(Layer.catchCause(() => KeyValueStore.layerMemory))`. Blocked storage then means default preferences and a choice kept for the visit only, as before.
+- **The build needs the services too,** though it never uses them: `ServerPlatform` gives it a store in memory and a microphone that cannot be opened.
+- **Where.** `preferencesStoreLayer`, `BrowserPlatform` and `ServerPlatform` in `src/platform.ts`; `src/storage.test.ts`.
+
+### Hydration repairs a page that does not match (2026-12-09, Effect UI)
+
+- **There is no build id.** Foldkit stamped each prerendered page with the id of its build and refused, by its documentation, to take over a page from another. Effect UI has nothing by that name.
+- **What a page carries in its place.** The Model of every component it was drawn from, as JSON in `<script type="application/json" id="state">`. `HtmlHydrate.hydrate` starts each component from it and adopts the elements that are already there.
+- **What happened to a page that did not match.** Tried in the spike, on 4.2.0: another page's HTML, changed markup, and a state with a field missing. Each time the browser ended on the right page. The first gave one console warning. On the built site the case a visitor could meet is `/index.html`, which the file's own page is drawn for and the Router then reads as no page: "Page not found" replaces it, with a warning in the console. Production redirects that address.
+- **Do not lean on it.** A repaired page is a page drawn twice. The tests under "hydration" in `src/entry.server.test.ts` render each prerendered path and hydrate it with `ssr()`, and fail if the browser's first drawing would differ from the build's.
+- **`BrowserHost.mount` adds to what a container holds.** Mounted over prerendered HTML it draws the page a second time under the first. So `src/entry.ts` hydrates when the page carries a state, and empties the container before mounting when it does not.
+- **Seen on the port.** Five pages at two widths in headless Chrome: no warning, nothing drawn twice, no shift.
+- **Where.** `src/entry.ts`; "hydration" in `src/entry.server.test.ts`.
+
+### The build writes a page as a file, and a script moves it into a folder (2026-12-09, Effect UI)
+
+- **What the plugin does.** `HtmlServerVite.plugin` builds the browser's script, runs the server entry in Node, and asks it for each path it is given. An answer of 200 is written to `<path>.html`, an answer of 404 to `404.html`, and any other answer fails the build. The Node bundle is not kept unless `serverOutDir` is set, so the output is `dist/client` alone.
+- **The snag.** `/how-to` is written as `how-to.html`. The site is served from folders, `how-to/index.html`, which is what the worker's build step and the checks read. Asking the plugin for `/how-to/` fails the build: the router answers a trailing slash with a redirect ("answered 301").
+- **Fix.** `scripts/pages.ts`, run between `vite build` and `scripts/offline.ts`, moves each page into its folder. A new page has to be added to its list by hand.
+- **The 404 page needs no moving any more.** The app's not-found page is asked for at `/404`, a path no route has, so the answer is a 404 and the plugin writes `404.html` itself.
+- **The template is `index.html`.** The plugin pours each page into it at `<!--app-html-->`. So the project has a source `index.html` again, which the Foldkit build did not read. A comment in it would be served ("Comments in a hand-written HTML file are served", under "The page and its assets"): it has none.
+- **The script's tag is in the head now,** and the file under `/assets/` is named `index-<hash>.js`, where it was `app-<hash>.js`. A module script runs after the page is parsed wherever its tag is.
+- **Where.** `vite.config.ts`; `src/entry.server.ts`; `src/pages.ts`; `scripts/pages.ts`; `index.html`.
+
+### What a Scene and a Play cannot do (2026-12-09, Effect UI)
+
+- **A Scene runs one component.** It draws the parts of a child that the component's view places, and never runs the child's `update`. So a Scene of the tuner cannot open the picker by clicking it. It plays the child's part: `childEmit(Select, 'tuning', event)` sends the Message that the tuner's `onEmit` maps the event to. `childFailure` does the same for a failed child. Whether a press makes the kit emit the event is the kit's business.
+- **A Scene has no browser.** It works on the tree the view returned. Nothing in it knows about focus, layout, the top layer or the document's head.
+- **A Play mounts the real tree** on a test host, children and their `update`s included, with a test clock, a memory Router and fake Layers. It can click the real picker. It still has no document, so it cannot see where focus goes or a link being followed by the browser Router: `router.push(route)` is what stands for a click.
+- **What needs a document is a mount test.** The kit moves focus with real elements and a listener on the document. `*.mount.test.ts` mounts with `BrowserHost.mount` in happy-dom and reads `document.activeElement`. There is no test clock there: a test waits for the page.
+- **What needs a browser is still checked in headless Chrome:** where Tab lands (happy-dom does not move focus on Tab), where an open list lands, what is drawn on top, the accessibility tree, a real microphone, the service worker, the security policy.
+- **A Command must be settled, a silent one too.** A Command with no `success` Schema reports nothing, and in a Story or a Scene it is still pending until the test resolves it with `Component.noop`.
+- **A test cannot import `src/entry.server.ts`.** It imports `virtual:effect/ui/document`, which only the Vite plugin provides. `src/render.testing.ts` does in a test what that module does in a build, and the list of pages lives in `src/pages.ts` so that tests can import it.
+- **`Story.explore` is the new tool.** It checks a rule over every order of a set of Messages and Command results to a given depth, and gives the shortest path that breaks it. The tuner's three rules ("the microphone is wanted only in `Starting` and `Listening`" among them) run in about 50 ms.
+- **Where.** The headers of `src/tuner.scene.test.ts`, `src/tuner.play.test.ts`, `src/app.play.test.ts` and `src/tuner.mount.test.ts`; "every order of presses, timers and microphone news" in `src/tuner.story.test.ts`.
+
+### The size of the script on Effect UI (2026-12-09, build)
+
+- **The script is 553 kB, 193 kB gzipped,** in the build of 0.18.0. `main`'s is 530 kB and 170 kB.
+- **Over the wire,** measured during the port with Brotli, which is about what Vercel serves: the script 166,774 bytes against 147,215, and a first visit to `/` (page, script and stylesheet) 175,755 against 155,425. That is 13% more.
+- **Where the growth is.** In the spike, nearly all of it was the kit's `Select` and `Popover`: the framework's share of the script was 258 kB, of which the kit 80 kB, against Foldkit's 216 kB. Not measured again on the finished port.
+- **Speed.** Measured on a machine that was busy with other work, so the only reading is "no worse": until On / Off can be pressed, 188 and 238 ms against 286 and 216 ms on `main`.
+- **The tuner's page** is 18.2 kB against 13.1 kB ("The kit's Select", above).
+- **Vite's warning** that a chunk is over 500 kB is still printed by every build. One script, loaded once and kept by the worker, is the design (`AGENTS.md`, "Offline").
+- **Where.** "Where the script's bytes are", under "The page and its assets", is the Foldkit measurement.
+
+## Foldkit, until 0.17.0, and Effect
+
+What was learned while the app ran on Foldkit, up to version 0.17.0 of the app (Foldkit 0.170.0, `effect` 4.1.0). Foldkit is no longer in the app. Each entry about a Foldkit API ends with a line that says what became of it. An entry about Effect itself, the browser or Sentry has such a line only where the port changed it.
 
 ### `portal: false` keeps a Popover's panel where it is drawn (2026-12-01, Foldkit)
 
@@ -531,6 +819,7 @@ Version 0.8.0 made the tuner usable without sight, and nobody listened to it: no
 - **When it would not do.** If an ancestor clips (`overflow: hidden`) or makes a stacking context, which is what the portal is for. Nothing round that row does either. The settings menu sits inside the pedal, a positioned `<section>`, and was not changed.
 - **The backdrop is still moved,** by its own Mount (`PortalPopoverBackdrop`), which has no such option. It is an empty layer, and axe-core does not count it.
 - **Where.** `installNoteView` in `src/view.ts`; "the open note stays in the page, after its button" in `src/scene.test.ts`.
+- **On Effect UI:** no longer applies. The kit draws a popup in the browser's top layer and leaves it where it is in the document, after its button, so there is nothing to keep in place. Both popups are drawn that way, and axe-core finds nothing with either open.
 
 ### A shared live object goes in `resources`, and its type goes everywhere (2026-12-01, Foldkit)
 
@@ -541,6 +830,7 @@ Version 0.8.0 made the tuner usable without sight, and nobody listened to it: no
 - **In a test** the Layer is provided to the one Effect that is run (`withStore` in `src/install.test.ts`), which makes a fresh store per test. A runtime started in a test takes `resources` like the real one (`src/app.runtime.test.ts`).
 - **Synchronous state inside a service** is a `MutableRef` (`make`, `get`, `set`, `getAndSet`). An event listener cannot wait for an Effect.
 - **Where.** `src/install.ts`, `src/entry.ts`.
+- **On Effect UI:** replaced by `Component.provide(layer)` on the component that owns the lifetime, here the root (`App` in `src/main.ts`). The requirement is inferred, so the three types are no longer widened by hand. A Stream that asks for the service is still built with `Stream.unwrap`, synchronous state inside the service is still a `MutableRef`, and a test still provides the Layer to the Effect it runs.
 
 ### A browser event that TypeScript does not know, caught inside its own dispatch (2026-12-01, Foldkit)
 
@@ -551,6 +841,7 @@ Version 0.8.0 made the tuner usable without sight, and nobody listened to it: no
 - **The listener is in place in time.** The runtime starts every Subscription during boot, before it runs the Commands `init` returned (`repos/foldkit/packages/foldkit/src/runtime/runtime.ts`). In headless Chrome with a real profile, Chrome's own event came 131 ms after the page began and was caught.
 - **A Subscription with no dependencies** is `Subscription.persistentEntry(stream)`: no change of Model restarts it.
 - **Where.** `installEvents` in `src/install.ts`; THE INSTALL EVENTS in `src/main.ts`.
+- **On Effect UI:** replaced. There is no `Dom.streamFromEvent`: `HtmlSubscription.onWindow` covers focus, blur, scroll and resize only, so the two install events are a `Stream.callback` written by hand (`windowEvents` in `src/install.ts`). `preventDefault()` and the keeping of the event are still done inside the listener, for the same reason, and `window` is still read only when the Stream starts. A Subscription with no dependencies is `Subscription.make(key, stream)`. How soon the listener is in place was not timed again; the Add to Home Screen check passed on the port.
 
 ### A Listbox cannot be asked to cover its button (2026-11-30, Foldkit)
 
@@ -559,6 +850,7 @@ Version 0.8.0 made the tuner usable without sight, and nobody listened to it: no
 - **What comes closest.** A negative `gap`. It is handed to `offset` as the distance between button and list, so `gap: -40` lays the list over the button. But it does so always, in every window, by a number of pixels that has to be the button's height written out by hand, and it gains only that height and the gap, about 44 px. By the sums that is enough at 1366 by 768 with 7 px to spare, and not enough on a short phone (324 px for a list of 396). Worked out, not tried.
 - **What was done.** Shorter rows from 640 pixels up ("The open list's rows are shorter from 640 pixels up", above). A list that covers its button only when it must would be a change to Foldkit.
 - **Where.** `anchor` in `tuningPickerView`, `src/view.ts`.
+- **On Effect UI:** not tried on the kit's `Select`. The list still opens above or below its button, in the room the kit measures.
 
 ### A Popover's `isDisabled` reaches its button, not an open panel (2026-11-28, Foldkit)
 
@@ -566,6 +858,7 @@ Version 0.8.0 made the tuner usable without sight, and nobody listened to it: no
 - **So a menu that is open when it becomes disabled stays open,** with its Escape handler, its backdrop and everything in it working, under a button that reports itself disabled and expanded at once. That was the settings menu's edge until 0.10.0, when the microphone was lost with the menu open.
 - **What to do.** Either never disable a Popover in a state it can be open in, which is where this app is now (disabled only in `Booting`, where it cannot have been opened), or close it from `update` on the way into that state, with `Popover.close` folded by `Update.foldChildStep` as `ChangedUrl` does.
 - **Where.** The NOTE at `isDisabled` in `settingsMenuView`, `src/view.ts`.
+- **On Effect UI:** the same trap in another form. The kit's `Popover` is controlled: `disabled` goes to the trigger, and the popup is open for as long as the tuner's `isSettingsOpen` says so. The app still disables it only in `Booting`, where it cannot have been opened.
 
 ### A Listbox reports a choice of the option already chosen, and nothing short of a choice (2026-11-28, Foldkit)
 
@@ -576,6 +869,7 @@ Version 0.8.0 made the tuner usable without sight, and nobody listened to it: no
 - **Nothing else emits an OutMessage.** `makeUpdate` in `shared.ts` attaches one in the `SelectedItem` branch only. Opening (`Opened`, `ClickedButton`, `PressedPointerOnButton`), moving (`ActivatedItem`, `MovedPointerOverItem`, `Searched`) and closing (`Closed`, `BlurredItems`) change the Listbox's own Model and return its own Commands.
 - **Choosing with the list closed still reports.** `closeListbox` returns the Model as it is when the list is not open, and the OutMessage is attached all the same. Two older stories rely on it.
 - **Where.** The NOTE at `foldTuningListboxOutMessage` in `src/main.ts`; "opening the list, moving through it and closing it change neither the tuning nor the tuner" in `src/story.test.ts` (named "... do not start the tuner" until 0.11.0). Confirmed in headless Chrome with the mouse and with the keyboard alone.
+- **On Effect UI:** half true. A pick from the list of the tuning already chosen still arrives, as the kit's `Picked` event, and is saved again. But the `Select` is controlled, so opening and closing reach the app too, as `RequestedOpen` and `RequestedClose`, and a letter typed on the closed picker is a choice ("The kit's Select", under "Effect UI").
 
 ### Tab in the settings menu went to the far end of the page (2026-11-27, Foldkit)
 
@@ -584,6 +878,7 @@ Version 0.8.0 made the tuner usable without sight, and nobody listened to it: no
 - **Fix.** The view takes the key: `h.OnKeyDownPreventDefault` on the A4 field returns a Message for Tab, which makes Foldkit call `preventDefault`, and nothing for any other key. `update` answers `PressedTabInSettingsMenu` with the Popover's own `close` (`foldA4PopoverClose`), whose `FocusButton` Command puts focus on the settings button. From there Tab and Shift+Tab carry on in the order the page is drawn. Shift+Tab on the panel itself is taken the same way (`h.OnKeyDownSelfPreventDefault`, which ignores keys coming up from a child).
 - **The cost.** One more key press than the ideal, which would be Tab straight to the On / Off button. And the handler assumes the field is the menu's only stop.
 - **Where.** `leaveOnTab` in `src/view.ts`; `PressedTabInSettingsMenu` in `src/main.ts`; "Tab in the settings menu" in `src/story.test.ts`.
+- **On Effect UI:** no longer applies. The panel is not moved, the handler and its Message are gone, and Tab is the browser's ("Tab in a popup is the browser's own", under "Effect UI").
 
 ### The Popover's `focusSelector`, and a field focused from code (2026-11-27, Foldkit)
 
@@ -593,12 +888,14 @@ Version 0.8.0 made the tuner usable without sight, and nobody listened to it: no
 - **Fix.** A Mount of the app's own on the field, `AttachA4SelectOnFocus`, adds a `focus` listener that selects the text and removes it when the field leaves the page. It is the shape of `@foldkit/ui`'s `AttachComboboxSelectOnFocus`. A Mount is handed the element, so nothing looks it up.
 - **The panel has a role and a name.** The bundle gives it `tabindex="0"`. It is now `role="group"` named "Tuner settings".
 - **Where.** `settingsMenuView` and `a4FieldView` in `src/view.ts`; MOUNT in `src/main.ts`.
+- **On Effect UI:** replaced by the kit's `initialFocus`, which the note uses. The settings menu needs none: the kit focuses the first thing Tab reaches, which is the A4 field. A field focused from code is still not selected, and `AttachA4SelectOnFocus` is still there, a `Mount.make` in `src/view.ts`. The panel is a `dialog` named "Tuner settings", and a click outside now puts focus on the button.
 
 ### A later attribute replaces the one a component set (2026-11-27, Foldkit)
 
 - **What happens.** The Listbox spreads `itemsAttributes` after its own attributes on the list, and an attribute given twice keeps the later value. So `h.AriaLabelledBy(...)` in `itemsAttributes` replaces the `aria-labelledby` the Listbox wrote. Event handlers are the exception: all of them run (`updateDataOn` in `repos/foldkit/packages/foldkit/src/html/index.ts`), which is how the settings panel has the Popover's key handler and ours.
 - **It is not a documented promise.** A Scene test names the list by role and name, and fails if an upgrade changes the order.
 - **Where.** `itemsAttributes` in `tuningPickerView`, `src/view.ts`.
+- **On Effect UI:** not relied on. The app draws each part's element and hands it to the kit (`select.popup(h.ul...)`), so there is no list of extra attributes spread after the component's own. Which wins when the app and the kit set the same attribute was not tried: the test of the names in `src/tuner.scene.test.ts` ("the names and roles Chrome reads") would show a change.
 
 ### A crash releases nothing, so the app closes the microphone itself (2026-11-26, Foldkit)
 
@@ -612,6 +909,7 @@ Version 0.8.0 made the tuner usable without sight, and nobody listened to it: no
 - **Module state outlives a test.** The set is one per module, so a test that opens a microphone and never releases it leaves a stream for the next test in the file. `src/microphone.test.ts` and `src/app.runtime.test.ts` call `closeOpenMicrophones` in `afterEach`, and a stand-in track needs a `stop` for that.
 - **Seen.** Forced crash in headless Chrome: the track read `live` on the build of `main` and `ended` on this one.
 - **Where.** OPEN STREAMS in `src/microphone.ts`; `reportThenClose` in `src/crash.ts`; `crash` in `src/entry.ts`; "a crash while the tuner listens" in `src/app.runtime.test.ts`; "the crash hook that reports and then closes the microphone" in `src/crash.runtime.test.ts`.
+- **On Effect UI:** no longer applies. The runtime closes a failed component's Scope and the microphone with it. The set of open streams, `closeOpenMicrophones` and `reportThenClose` are gone ("A live resource is a scoped Effect inside a Subscription", under "Effect UI").
 
 ### A height class on the open list stopped it opening upwards (2026-11-26, Foldkit)
 
@@ -623,6 +921,7 @@ Version 0.8.0 made the tuner usable without sight, and nobody listened to it: no
 - **Not seen on a real phone or a Mac.** The cue was looked at in headless Chrome only. A browser that does not know `background-attachment: local` drops the whole declaration, the covers then stay over the shadows, and no cue shows: no worse than before.
 - **The rule.** Never give a Listbox's list a `max-h-...` class. If a list must be shorter, that is a different change: fewer items, or a shorter row.
 - **Where.** `tuningPickerView` in `src/view.ts`; `@utility scroll-cue` in `src/styles.css`; "the open list is given no height of its own" in `src/scene.test.ts`.
+- **On Effect UI:** superseded. The kit's `Select` sets no height: it gives the room as `--available-height`, and the list carries `max-h-(--available-height)`. The rule is now "never a fixed height" ("The kit's Select", under "Effect UI"). The list still opens upwards at 1366 by 768 and shows whole, and `scroll-cue` is still on it.
 
 ### A plain link does nothing after a crash (2026-11-26, Foldkit)
 
@@ -633,6 +932,7 @@ Version 0.8.0 made the tuner usable without sight, and nobody listened to it: no
 - **What Foldkit says about it.** Its type for the crash option notes that no handler can be written and says to "reload or navigate with a raw DOM attribute instead" (`CrashConfig` in `crashUI.ts`). It does not mention that a plain link is cancelled.
 - **Only Chrome was tried.** That following a link to the address you are at loads the page again is the HTML standard's behaviour, not checked here in Firefox or Safari.
 - **Where.** `browserHandled` in `src/crash.ts`; `brandLinkAttributes` in `src/header.ts`; "after the crash" in `src/crash.runtime.test.ts`.
+- **On Effect UI:** still true after the root fails, for the same reason in other code: the browser Router goes on cancelling the click on a link its routes can read, with no app left to tell. `target="_top"` still makes a link the Router leaves alone, and every link of the crash screen carries it. After a failed tuner only, the page's links work. The tests are "after the crash, a plain link is still cancelled, and so is dead" and those round it in `src/crash.mount.test.ts`.
 
 ### Foldkit's own Reload button is refused by the Content Security Policy (2026-11-26, Foldkit)
 
@@ -640,6 +940,7 @@ Version 0.8.0 made the tuner usable without sight, and nobody listened to it: no
 - **Cause.** The default screen, and Foldkit's `crash-view` example, reload with an inline handler, `h.Attribute('onclick', 'location.reload()')`. `script-src 'self'` refuses inline event handlers.
 - **What it means.** Under the policy, which dates from 2026-11-25, a visitor whose tuner crashed had a button that did nothing, until this change. And it still matters: if our own crash view ever throws, Foldkit falls back to its default screen, with that button.
 - **Where.** `defaultCrashView` in `repos/foldkit/packages/foldkit/src/runtime/crashUI.ts`; `headers` in `vercel.json`.
+- **On Effect UI:** no longer applies. Effect UI has no default crash screen. If our fallback throws, the page is left empty, which is why the fallback does so little.
 
 ### What a crash view is given, and what the runtime does with it (2026-11-26, Foldkit)
 
@@ -650,6 +951,7 @@ Version 0.8.0 made the tuner usable without sight, and nobody listened to it: no
 - **A throw in a Subscription is a crash,** with no Message: its stream is run under `Effect.catchCause(cause => crashWith(cause, Option.none()))` (`subscriptionFibers.ts`).
 - **The microphone stays open, unless the app closes it.** Nothing closes a managed resource when the runtime crashes: after a crash while listening, the stream's track was still `live`, so the browser went on showing its microphone indicator until the page was reloaded. Since 0.7.2 the report hook closes it ("A crash releases nothing, so the app closes the microphone itself", above).
 - **Where.** `repos/foldkit/packages/foldkit/src/runtime/crashUI.ts` and `renderer.ts` (`crashWith`); `src/crash.ts`.
+- **On Effect UI:** replaced. A `fallback` is given the failure's cause, and the root's is given an `Html.H<never>`. The Model and the Message come from the runtime's log. A fallback returns content and has no title: the root's `head` or `Crash.keepTitle` sets it. A throw in a Subscription still fails its component with no Message, and the microphone is closed by the runtime ("The runtime's log is the crash hook" and "A failed child is replaced by its fallback, and focus has to be handed to it", under "Effect UI").
 
 ### A disabled Button still looks pressable unless the classes say otherwise (2026-11-26, Foldkit)
 
@@ -657,6 +959,7 @@ Version 0.8.0 made the tuner usable without sight, and nobody listened to it: no
 - **Cause.** `Button` from `@foldkit/ui` marks a disabled button with `aria-disabled="true"` and `data-disabled` and leaves the native `disabled` attribute off, so that the button can still be reached with the keyboard. The browser therefore treats it as an ordinary button: `cursor-pointer` and a `hover:` class go on applying.
 - **Fix.** The cursor and the hover colour are chosen from the state (`powerButtonLook`): the ordinary cursor and no hover colour while booting or starting, the pointing hand and the hover colour otherwise. Starting is not dimmed, because the spinner already says it is busy.
 - **Where.** `powerButtonLook` and `powerButtonView` in `src/view.ts`; "the power button under a pointer" in `src/scene.test.ts`.
+- **On Effect UI:** still true, and the app now writes the attributes itself: On / Off is a plain `<button>` given `aria-disabled` and `data-disabled`, so that it stays in the tab order. `powerButtonLook` still chooses the cursor and the hover colour. The test is "the power button under a pointer" in `src/tuner.scene.test.ts`.
 
 ### The tuner could not hear a five-string bass's low B (2026-11-25, pitch)
 
@@ -673,12 +976,14 @@ Version 0.8.0 made the tuner usable without sight, and nobody listened to it: no
 - **Not by replacing its Model.** Setting the menu's Model back to a fresh one would skip whatever the component does on closing.
 - **What closing returns.** One Command, `FocusButton`. An older test lists `UnlockScroll` and `RestoreInert` beside it with `resolveAll`, which passes although they are never returned: `resolveAllExact` showed it.
 - **Where.** `foldA4PopoverClose` and `ChangedUrl` in `src/main.ts`.
+- **On Effect UI:** no longer needed. Leaving the tuner's page unmounts the tuner, and its Model goes with it, the open menu included. Coming back draws a new tuner with the menu closed ("leaving with the settings menu open" in `src/app.play.test.ts`). Inside the tuner the menu is controlled, so the tuner closes it by changing its own Model.
 
 ### The app's root element is a `<div>`, so the footer can be a landmark (2026-11-25, footer)
 
 - **Why.** A `<footer>` is the page's "contentinfo" landmark only when it is not inside `<main>`. The view's root used to be the `<main>`, and a view has one root, so the root became a `<div>` holding the `<main>` and the `<footer>`.
 - **How it is pinned.** Foldkit's Scene knows the rule: `role('contentinfo')` does not find a footer inside a `<main>`. The footer's tests are scoped with `within(footer, ...)`, because the Built With page has links of the same names in its own text.
 - **Where.** `view` in `src/view.ts`; `src/footer.ts`; 'footer' in `src/scene.test.ts`.
+- **On Effect UI:** still true. The root's view is a `<div>` holding the header, the `<main>` and the footer (`src/main.ts`), and the Scene still knows the rule: the footer is found by `HtmlLocator.role('contentinfo')` in `src/app.scene.test.ts`.
 
 ### A link to another site needs nothing special (2026-11-25, footer)
 
@@ -687,6 +992,7 @@ Version 0.8.0 made the tuner usable without sight, and nobody listened to it: no
 - **Copying from Stem Shovel.** Its Built With page labels each section with `aria-labelledby="built-{title}"`, and a title such as "The app" makes an id with a space in it, which that attribute reads as two ids. The copy here has no such attribute. The original is as it was.
 - **Check the addresses.** Every address was fetched before it went in. The paper on McLeod's pitch method did not answer at the address I had for it, so that card links to this app's `src/pitch.ts`.
 - **Where.** `src/footer.ts`, `src/page/builtWith.ts`, `src/site.ts`.
+- **On Effect UI:** still nothing special, with less code. The browser Router leaves a link its routes cannot read to the browser, so there is no `UrlRequest.External` and no `LoadExternal` ("before the crash, the Router leaves a link to another site to the browser" in `src/crash.mount.test.ts`).
 
 ### What prerendering asks of the code (2026-11-25, prerender)
 
@@ -699,6 +1005,7 @@ Version 0.8.0 made the tuner usable without sight, and nobody listened to it: no
 - **A page that does not match is rebuilt, silently.** The browser keeps the elements that match what it would draw and replaces the rest, with nothing in the console. On the built site that happens at `/index.html` and `/how-to/index.html`: the file's page shows, then "Page not found" replaces it.
 - **In development** the dev server renders every address through `renderPage`, so an unknown address is the app's own not-found page with status 200. The page it draws is unstyled until the script has run, because the dev server leaves the stylesheet to the script. One headless run logged a "Slow patch" warning from Foldkit (10.8 ms against a budget of 8 ms) for the first patch. It is a development diagnostic and was not seen on the built pages.
 - **Where.** `src/entry.server.ts`, `src/entry.ts`, `vite.config.ts`.
+- **On Effect UI:** `init`, `view` and now `head` must still not depend on the browser, and Commands still run in the browser only. The rest changed. There is a source `index.html`, the template each page is poured into. The Node bundle is not kept, so the output is `dist/client` alone. The app is drawn inside `<div id="root">`, which stays. Nothing about the takeover is strict and there is no build id ("Hydration repairs a page that does not match", under "Effect UI"). What the dev server answers at an unknown address was not checked on the port.
 
 ### A page change is silent unless the app moves focus (2026-11-25, routing)
 
@@ -708,22 +1015,26 @@ Version 0.8.0 made the tuner usable without sight, and nobody listened to it: no
 - **What was seen after.** Focus on the `h2` of the how-to page and the `h1` of the tuner's, with the window at the top. After the back button the browser restores its own scroll position for that history entry, which is the usual behaviour.
 - **In a scene** `tabindex` is the property `tabIndex`: `toHaveAttr('tabIndex', '-1')`.
 - **Where.** `FocusPageHeading` and `ChangedUrl` in `src/main.ts`; `src/page/link.ts`.
+- **On Effect UI:** still true of this app, by choice. Effect UI's Router can reset focus and announce the page itself, and both are switched off (`focus: false, announce: false` in `src/entry.ts`), because the app focuses the heading as before: `HtmlCommand.focus` on the heading's ref, issued from `ChangedRoute`, which waits for the render that draws it. The scrolling is the Router's now. Every page's heading is an `<h1>`. In a Scene the attribute is read as `tabindex`.
 
 ### Routing changes the signature of `init` (2026-11-25, routing)
 
 - **What happens.** A `routing` option lets `init` take the address as a second argument (`Runtime.RoutingApplicationInit`). Nothing forces it: an `init` that still takes the flags alone compiles with `routing` set, and simply never learns the address. The reverse is an error, reported at `makeApplication` in `entry.ts`: an `init` with two arguments and no `routing` option.
 - **What it costs.** Every caller of `init` changes, and tests are callers: the fixtures in `story.test.ts` and `scene.test.ts`, and one test in `sentry.test.ts` that builds a Model for a crash report.
 - **Where.** `init` in `src/main.ts`; `urlOf` in the test files.
+- **On Effect UI:** no longer applies. The root takes its first route as a prop (`Router.props(AppRoute)`), and `init` reads `$.props.route`.
 
 ### What a path matches (2026-11-25, routing)
 
 - **What was seen.** `/how-to/`, `/how-to?x=1` and `/how-to#y` are all the how-to page: a trailing slash, a query string and a fragment are ignored. `/How-To` and `/how-to/extra` are not found: matching is case-sensitive, and a router must use up every segment.
 - **Where.** `src/route.test.ts` pins each of these.
+- **On Effect UI:** still true on 4.2.1, by the same tests in `src/route.test.ts`. One thing is new: the Router rewrites `/how-to/` to `/how-to` in the address bar ("The Router rewrites an address to its one form, and drops what it does not know", under "Effect UI").
 
 ### A saved Model that no longer fits the Schema is dropped (2026-11-25, Foldkit)
 
 - **What it is.** In development the Vite plugin restores the Model after a reload. A Model saved before a field was added, such as `route`, fails the Schema's decode, and the runtime then runs `init` as on a first visit.
 - **Source.** Read in `runtime.ts` in `repos/foldkit` (`decodePreservedModel`, `onFailure: () => runInit`). Not exercised by hand.
+- **On Effect UI:** no longer applies as written: no Vite plugin restores the Model after a reload. The nearest thing is the Router's `restore`, which is off. Whether Effect UI keeps a Model across a hot edit in development, and what it does with one that does not decode, was not looked into.
 
 ### Foldkit catches crashes itself, so Sentry's own handlers never see them (2026-11-24, Sentry)
 
@@ -731,11 +1042,13 @@ Version 0.8.0 made the tuner usable without sight, and nobody listened to it: no
 - **What to do.** The `crash: { report }` option of `Runtime.makeApplication` is the only route for those. Sentry's global handlers still cover what is thrown outside the runtime.
 - **Since 2026-11-26** the crash screen is the app's own (`src/crash.ts`), given as `crash.view` beside `report`. The report is unchanged and still comes first.
 - **Where.** `src/entry.ts`, `reportCrash` in `src/sentry.ts`.
+- **On Effect UI:** still true of Effect UI. The runtime catches a failure in `update`, a view, a Command or a Subscription and draws a fallback. The route to Sentry is the `MessageLog`, not a `crash` option ("The runtime's log is the crash hook", under "Effect UI"). One report for each failure was seen in the browser check, so Sentry's global handlers did not send a second.
 
 ### Sentry must start before any other module is evaluated (2026-11-24, Sentry)
 
 - **What happens.** Imports are evaluated before any statement in the file that imports them. A `Sentry.init()` call written as the first statement of `src/entry.ts` would still run after the whole app had loaded.
 - **What to do.** Start it from a side-effect import that is the first import: `import './instrument'`. Tests never import `entry.ts`, so they never start Sentry by accident.
+- **On Effect UI:** still true: `import './instrument'` is the first import of `src/entry.ts`.
 
 ### Blocked site storage throws while the storage layer is built, outside the typed error channel (2026-11-24, tuner)
 
@@ -743,6 +1056,7 @@ Version 0.8.0 made the tuner usable without sight, and nobody listened to it: no
 - **Cause.** Reading `localStorage` throws while `BrowserKeyValueStore.layerLocalStorage` is being built. That is a defect, not a typed failure, so a handler placed before the layer is provided never sees it.
 - **Fix.** `Effect.provide(layer)` first, then `Effect.catchCause`. Blocked storage now means default preferences and an unsaved choice.
 - **Where.** `LoadPreferences` (which was the `flags` Effect until 2026-11-25) and `SavePreferences` in `src/main.ts`; `src/storage.test.ts`.
+- **On Effect UI:** the throw is the same and the catch moved. The store is a Layer provided at the entry module, and a Layer that fails to build fails the component, so the fallback is on the Layer itself, in `src/platform.ts` ("A service that fails to build fails the component that asked for it", under "Effect UI"). `LoadPreferences` and `SavePreferences` are in `src/tuner.ts`.
 
 ### In development the page can boot already "listening" (2026-11-24, tuner)
 
@@ -750,12 +1064,14 @@ Version 0.8.0 made the tuner usable without sight, and nobody listened to it: no
 - **What it shaped.** The readings stream looks the microphone up on every tick and treats "not available" as an empty tick, where a single lookup would leave the tuner on with no readings. `update` accepts "acquired" while already `Listening`.
 - **Still open.** The restored audio context may stay suspended until a click. In the backlog.
 - **Where.** `measureInput` in `src/main.ts`.
+- **On Effect UI:** no longer applies as written. `measureInput` is gone: the readings come from the Subscription that opened the microphone, so there are none without one. The tuner's `restore: false` and the Router's keep a saved `Listening` from coming back. A hot edit in development was not tried.
 
 ### The Effect lint refuses `unknown` in an error channel (2026-11-24, tuner)
 
 - **What happens.** `bun run lint` runs the Effect rules with `--deny-warnings`. An Effect that can fail with `unknown` fails the lint.
 - **What to do.** Fail with a typed `Data.TaggedError` and classify the raw value at the edge. Foldkit's `onAcquireError` still hands over `unknown`, so the classifier takes `unknown` and reads the error by property (`name`, `message`), not by `instanceof`.
 - **Where.** `MicrophoneError` and `microphoneFailure` in `src/microphone.ts`.
+- **On Effect UI:** still true: it is Effect's lint, not Foldkit's. `onAcquireError` is gone, and the classifier still takes `unknown`, now from the `catch` of the Effects that call the browser (`toMicrophoneError` in `src/microphone.ts`).
 
 ### An open list or menu hides behind the tuner body without a z-index (2026-11-24, tuner)
 
@@ -763,17 +1079,20 @@ Version 0.8.0 made the tuner usable without sight, and nobody listened to it: no
 - **Fix.** `z-20` on the Listbox's items panel and on the Popover's panel, `z-10` on the backdrops.
 - **The backdrop needs it too.** Without `z-10` a click on the tuner body does not reach the backdrop, so it would not close the open list.
 - **Where.** `tuningPickerView` and `settingsMenuView` in `src/view.ts`.
+- **On Effect UI:** the classes are still there, `z-20` on each positioner and `z-10` on each backdrop. The kit draws a popup in the browser's top layer, which is above the page whatever the z-index, so they may no longer be needed: not tried without them.
 
 ### The `#root` element does not survive the first render (2026-11-24, Foldkit)
 
 - **What happens.** Foldkit's documentation says the view is patched "into the container". In the running page the view's root element (the `<main>`) takes the container's place: `document.getElementById('root')` is null once the app has drawn.
 - **What to do.** Do not style, select or measure `#root`. Seen in headless Chrome while the comments were being written.
 - **Since 2026-11-25** the pages are prerendered and there is no `#root` at all: the view's root, now a `<div>` holding the `<main>` and the footer, is in the HTML the build writes.
+- **On Effect UI:** no longer true. `index.html` has `<div id="root">`, the build pours each page into it, and the app hydrates inside it. The element stays.
 
 ### `update`'s return type must name the microphone service, though no Command uses it (2026-11-24, Foldkit)
 
 - **What happens.** `Runtime.makeApplication` takes the app's set of services from the return type of `update`. The subscription needs the microphone. Remove `MicrophoneService` from `UpdateReturn` and `src/entry.ts` stops compiling, with an error about the subscription.
 - **Where.** `UpdateReturn` in `src/main.ts`.
+- **On Effect UI:** no longer applies. A component's requirements are inferred from its Commands and Subscriptions, and `Component.provide` or an entry module satisfies them.
 
 ### The open tuning list scrolls in a short window (2026-11-26, Foldkit)
 
@@ -782,12 +1101,14 @@ Version 0.8.0 made the tuner usable without sight, and nobody listened to it: no
 - **What was not good.** Nothing said the list scrolled where the system hides scrollbars, and the newest tunings were the ones out of sight.
 - **Since 0.7.2** the list opens upwards at 1366 by 768 and shows whole, and carries a cue where it still scrolls. The measurements above are of the list as it was ("A height class on the open list stopped it opening upwards", above).
 - **Where.** `tuningPickerView` in `src/view.ts`.
+- **On Effect UI:** the kit gives the list the room between the button and the edge of the window, and the app's class applies it. At 375 by 667, 320 by 568 and 667 by 375 the whole list can be reached by scrolling and ends inside the window.
 
 ### A Listbox's open list sizes itself (2026-11-24, Foldkit)
 
 - **What happens.** The Listbox's anchoring code sets `max-height` and `overflow-y` as inline styles on the open list, which beat classes. `max-h-64` and `overflow-y-auto` on the tuning list therefore do nothing: in the browser the list was 326 px tall against the 256 px the class asks for.
 - **Corrected on 2026-11-26.** "Do nothing" was wrong about `max-h-64`. It did not limit the list's final height, and it did decide which side of the button the list opened on. Both classes are gone ("A height class on the open list stopped it opening upwards", above).
 - **Where.** `tuningPickerView` in `src/view.ts`.
+- **On Effect UI:** the kit's `Select` sets no height itself: see the entry above and "The kit's Select", under "Effect UI".
 
 ### Comments: Foldkit's rule, and why this project breaks it (2026-11-24, process)
 
@@ -795,6 +1116,7 @@ Version 0.8.0 made the tuner usable without sight, and nobody listened to it: no
 - **This project.** Later the same day Kevin asked for the opposite: verbose comments throughout, so the code can be read to learn Foldkit and shown to the team. `AGENTS.md` records it as a convention that differs from Foldkit's defaults.
 - **What it costs.** Comments go stale. A change to code must change the comments beside it, and a statement about Foldkit must be checked against `FOLDKIT.md` or `repos/foldkit/` before it is written.
 - **How it was checked.** The comments were added without touching code: each file, with comments stripped, was compared before and after.
+- **On Effect UI:** the rule the project breaks and the reason are unchanged, now for learning Effect UI. A statement about the framework is checked against the installed package (`node_modules/effect/ai-docs/src/90_ui/` and `node_modules/effect/src/ui/`): `FOLDKIT.md` and `repos/foldkit/` are gone.
 
 ## Testing
 
@@ -814,6 +1136,7 @@ Version 0.8.0 made the tuner usable without sight, and nobody listened to it: no
 - **`cache.ts` changed with it.** On a repeat visit the script, the stylesheet and the icon are now answered by the worker and marked "from service worker", not "from disk cache", and the page's own check with the server is made by the worker, so it shows on the worker's network and not the page's. The script listens there too. `add-to-home-screen.ts` had a check that the page registered no service worker, which now checks that it registered one.
 - **The script.** `offline.ts` in the session's smoke folder. `bun offline.ts builds <A> <B> <retiring> <vercel.json>` serves the builds itself and runs every part. `bun offline.ts <base url>` runs the parts that need no second build against a site that is already served, the live one included. It resolves every `sentry.io` name to nothing, so nothing can be sent there, and counts attempts.
 - **Where.** The design, "Checking it". The script is session scratch, like the others.
+- **On Effect UI:** the method stands, and the check passed on the port: 91 checks, on the port alone and on an upgrade to it from `main`'s build and from the build that was live. The count of elements the runtime kept was adapted to Effect UI's markup, which has no `data-foldkit-app` attribute.
 
 ### A worker's work is tested with stand-ins, and its two files are read as text (2026-12-01, tests)
 
@@ -832,6 +1155,7 @@ Version 0.8.0 made the tuner usable without sight, and nobody listened to it: no
 - **What it found.** The first version of the worker's rule dropped one trailing slash. The router drops every empty part of a path (`pathToSegments` in Foldkit's route parser splits on the slash and filters out the empty strings), so to the router `/how-to//` and `//how-to` are the how-to page. The worker called them not found. The worker's rule is now the router's.
 - **What the host does with those** is a third thing: Vercel answers `/how-to//` with a 308 to `/how-to/`. So online the difference never showed. Offline it would have.
 - **Where.** `pageAddressOf` in `src/worker/decide.ts`; "agrees with the app's router" in `src/worker/decide.test.ts`.
+- **On Effect UI:** still true on 4.2.1, whose Router also reads `/how-to//` and `//how-to` as the how-to page. On 4.2.0 it did not read the second ("Upgrading Effect UI", under "Effect UI").
 
 ### Chrome's own verdict on the manifest, and a real install event with no window (2026-12-01, tests)
 
@@ -868,6 +1192,7 @@ Version 0.8.0 made the tuner usable without sight, and nobody listened to it: no
 - **`all.text(words)` counted three elements where the page showed the words once.** A paragraph, the `status` region round it and the layer round that all have the same text, and each is a match. To say "these words are drawn once", count something that cannot nest: the paragraphs inside the tuner (`all.selector('[aria-label="Tuner"] p')`).
 - **`within(parent, child)` resolves the parent to one element, the first match, and looks inside that.** So `within(selector('[aria-hidden="true"]'), role('alert'))` being absent says only that the first hidden element holds no alert. A selector with a space in it looks inside every match: `selector('[aria-hidden="true"] [role="alert"]')`. Read from `within` and `selector` in `repos/foldkit/packages/foldkit/src/test/query.ts`.
 - **Where.** "the waiting line and the failure line are on the screen" in `src/scene.test.ts`.
+- **On Effect UI:** the locators have other names (`HtmlLocator.role`, `Locator.text`, `Locator.attr`, `Locator.inside`, `toHaveCount`), and whether these two traps are still there was not tried. The test named here is in `src/tuner.scene.test.ts` and counts the status region and its layer, not the words.
 
 ### Whether a clamped line was cut can be read from its heights (2026-11-30, tests)
 
@@ -893,6 +1218,7 @@ Version 0.8.0 made the tuner usable without sight, and nobody listened to it: no
 - **What makes "nothing happened" checkable.** The script wraps `getUserMedia` before the page's own script runs and counts the calls, and it waits 1.6 seconds after a choice before looking, longer than the 1.2 seconds of the slow-start timer. "The tuner is off" is then four facts and not the absence of one: the button unpressed, not busy, labelled "On / Off", and no call counted. The count starts again on a reload, so it is read before and after.
 - **In a Scene** no step simply says "the microphone is not wanted". `ManagedResource.acquire` and `failAcquire` throw unless the Model asks for the resource, and `release` throws while it still does, but `release` also sends the released Message through `update`, which would be reporting something that did not happen (`repos/foldkit/packages/foldkit/src/test/scene.ts`). So the scenes show the press of On / Off being what makes `acquire` possible, and the stories ask the question directly, with `managedResources.microphone.modelToMaybeRequirements`, as the "microphone requirement" group does.
 - **Where.** `picker-while-off.ts` in the session's smoke folder (not in the repository); `wantsMicrophone` in "choosing a tuning never starts the tuner", `src/story.test.ts`.
+- **On Effect UI:** the habit stands, and the port used it the other way round: each script was run on `main` and on the port. The paragraph about a Scene no longer applies. A Story and a Scene can read which Subscriptions are listed, so "the microphone is not wanted" is one assertion.
 
 ### A test for code that did not change is run once against a broken copy (2026-11-28, tests)
 
@@ -900,6 +1226,7 @@ Version 0.8.0 made the tuner usable without sight, and nobody listened to it: no
 - **What was done.** `update` was broken three ways, one at a time, and the suite run each time: a valid A4 also calling `switchOn` (7 tests failed; `switchOn` was the step that started the tuner, folded back into the `ClickedPower` handler in 0.11.0), the Popover's `Opened` calling it (22), and `Closed` calling it (25). Then `areControlsDisabled` returning `false` always (8, among them the server-entry test for the prerendered button). The file was put back from a saved copy each time ("Put a broken line back from a saved copy", below).
 - **What makes the stories able to fail.** Each compares the whole Model with the one before (`toEqual` against `modifyFields(start, { ... })` with only the fields the Message may touch), and names every Command with `Command.expectExact`. A start changes `tuner` and `startCount` and returns `WaitBeforeSlowStartHint`, so it cannot hide.
 - **Where.** "the settings menu while the tuner is ..." in `src/story.test.ts`.
+- **On Effect UI:** the habit stands. The stories are in `src/tuner.story.test.ts`, the Messages are `RequestedOpenSettingsPopover` and `RequestedCloseSettingsPopover`, and `expectExact` names the Commands.
 
 ### Playwright will not click a button that sits under its own menu's backdrop (2026-11-28, tests)
 
@@ -908,6 +1235,7 @@ Version 0.8.0 made the tuner usable without sight, and nobody listened to it: no
 - **Fix.** Click by position: `page.mouse.click` at the middle of the button's box. That is the click a person makes. In a Scene, `click(settingsMenu)` on the open menu goes to the button's own handler instead, which closes it as well, so the two tests reach the same end by different handlers.
 - **Also.** A count of `getUserMedia` calls kept on `window` is lost on a reload. The browser script keeps it in `sessionStorage`, so "the microphone was never asked for" holds across the reload that checks the saved A4.
 - **Where.** `settings-while-off.ts` in the session's smoke folder ("Checking the real page in headless Chrome, with and without a microphone", below).
+- **On Effect UI:** there is no `#foldkit-portal-root` now. The backdrop is still a layer over the whole window, so the advice to click by position should hold: the adapted script is the reference, and I did not check whether Playwright still refuses a plain click.
 
 ### Words on a page are a poor sign that a control is there (2026-11-28, tests)
 
@@ -915,6 +1243,7 @@ Version 0.8.0 made the tuner usable without sight, and nobody listened to it: no
 - **Fix.** The tests look for the attribute the view puts on the tuner's big note, `data-tuner-note`, and the tuner page's own test asserts that it is there, so that its absence elsewhere means something.
 - **The same trap in the browser scripts.** `pages.ts` counts a tuner by the button named "On / Off" (a role and a name, not a word in the page), which still holds.
 - **Where.** `TUNER_MARK` in `src/entry.server.test.ts`.
+- **On Effect UI:** still true. The mark is now the tuner's own section, `section[aria-label="Tuner"]` (`TUNER_MARK` in `src/entry.server.test.ts`).
 
 ### A Scene cannot finish a choice made with Enter (2026-11-28, tests)
 
@@ -922,6 +1251,7 @@ Version 0.8.0 made the tuner usable without sight, and nobody listened to it: no
 - **What the scene shows.** That Enter opens the list, the arrows move through it (`ScrollIntoView` each time), Enter asks for a click and Escape closes, and that the tuner is off after each. A choice is made by `click` on an option, which sends the same `SelectedItem` the real click would.
 - **The whole keyboard path** (Tab to the picker, Enter, five arrows, Enter, the tuner listening with a bass's strings, focus back on the picker) was done in headless Chrome. Since 0.11.0 the same path ends with the tuner still off on a bass, and two more Tabs and Space on On / Off start it.
 - **Where.** "off: opening with Enter, moving with the arrows and closing with Escape leave the tuner off" in `src/scene.test.ts`.
+- **On Effect UI:** a Scene of the tuner cannot use the picker's keys at all, because it never runs a child's `update`. It plays the child's part with `childEmit`. The real picker, clicked, is in `src/tuner.play.test.ts`, and its keys were walked in headless Chrome ("What a Scene and a Play cannot do", under "Effect UI").
 
 ### What a screen reader is given is read from Chrome, and what it says is not (2026-11-27, screen readers)
 
@@ -932,6 +1262,7 @@ Version 0.8.0 made the tuner usable without sight, and nobody listened to it: no
 - **The keyboard.** Tab, Shift+Tab, Enter, Space, the arrows and Escape through the page, printing `document.activeElement` and its computed outline after each, with a screenshot of each focused control.
 - **axe-core.** Installed in the scratch folder, not the project. Its source is read from `node_modules` and run with `page.evaluate`, which goes through the DevTools protocol and is not stopped by the site's Content Security Policy. Screens scanned: the tuner off, listening, with the list open, with the menu open, with the waiting line and with the failure line at 375 px, the three other pages, the 404 and the crash screen. One violation, on two screens: `region`, for the open list and the open menu (`docs/backlog.md`). What axe could not decide was text on a gradient, which was measured by hand.
 - **Where.** The scripts were session scratch (`screen-readers.ts`, `axe.ts` and `make-wobble-wav.ts` in the smoke folder), like the others ("Checking the real page in headless Chrome, with and without a microphone", below).
+- **On Effect UI:** the method stands and was used again for the port. What Chrome reads of the picker is now a combo box named "Tuning" with the value "Guitar - Standard", and axe-core found nothing on twelve screens.
 
 ### A `Mount.expectEnded` step works once (2026-11-27, tests)
 
@@ -939,12 +1270,14 @@ Version 0.8.0 made the tuner usable without sight, and nobody listened to it: no
 - **Cause.** The step copies its list of Mounts with Effect's `Array.fromIterable`, which returns an array as it is, and then removes each Mount it finds from that list. The list is the step's own, so after one use it is empty, and the next scene's step acknowledges nothing. Read in `expectEndedMountsStep` in `repos/foldkit/packages/foldkit/src/test/scene.ts`.
 - **Fix.** Make the step afresh for each scene: `const gone = () => Mount.expectEnded(A, B, C)`. An array of `Mount.resolve` steps can be shared, and is.
 - **Where.** `settingsMenuGone` in `src/scene.test.ts`.
+- **On Effect UI:** no longer applies. A Scene acknowledges a Mount that starts with `expectMount(mount)`, and the port's scenes need no step when the menu closes.
 
 ### A Scene's `keydown` calls the handlers of one element (2026-11-27, tests)
 
 - **What happens.** In a browser an Escape pressed in the A4 field travels up to the panel, where the Popover's handler closes the menu. In a Scene, `keydown(field, 'Escape')` reaches only the field's own handler and is ignored. Send the key to the element that holds the handler.
 - **Useful with it.** `expectHandled()` passes when the last interaction's handler produced a Message, which is what makes `h.OnKeyDownPreventDefault` call `preventDefault`, and `expectIgnored()` when it produced none. That is how the scenes show that Tab is taken from the browser and a digit is not.
 - **Where.** "Tab in the A4 field" and "other keys in the A4 field" in `src/scene.test.ts`.
+- **On Effect UI:** the kit's key handlers cannot be reached from a Scene of the tuner (the entry on Enter, above). `expectIgnored` still exists, for a press that no handler turns into a Message. The scenes about Tab went with the handler.
 
 ### A boundary is checked in a real browser with a tone a few cents off (2026-11-26, tuner)
 
@@ -961,6 +1294,7 @@ Version 0.8.0 made the tuner usable without sight, and nobody listened to it: no
 - **Choosing returns two Commands.** With the list open, a choice returns the Listbox's `FocusButton` and the app's `SavePreferences`. With it closed, as two older Story tests have it, only the save.
 - **Where it was read.** `repos/foldkit/packages/ui/src/listbox/single.test.ts` ("still opens from the button and closes on Escape"), and `expectEndedMountsStep` in `repos/foldkit/packages/foldkit/src/test/scene.ts`.
 - **Where.** OPENING BY A CLICK in `src/scene.test.ts`; "choosing from the open list" in `src/story.test.ts`.
+- **On Effect UI:** replaced. Opening is one step, `childEmit(Popover, 'settings', PopoverEvents.RequestedOpen(...))`, and `expectMount` for the A4 field's own Mount. The kit's Commands and Mounts are the child's and never reach the tuner's Scene. A choice returns one Command, the app's `SavePreferences`.
 
 ### The real app runs in happy-dom, with a working address bar and no microphone (2026-11-26, tests)
 
@@ -971,6 +1305,7 @@ Version 0.8.0 made the tuner usable without sight, and nobody listened to it: no
 - **Waiting.** `vi.waitFor(expectation, { timeout, interval })` tries an expectation until it holds and fails with the last error, which is shorter than a loop written by hand. The two checks that readings have stopped are the only fixed waits, 150 ms each.
 - **What it leaves to a browser.** `src/entry.ts` itself and `Runtime.hydrate` over a prerendered page (in the backlog), layout, and a real microphone.
 - **Where.** `src/app.runtime.test.ts`. Five tests take about 0.9 seconds.
+- **On Effect UI:** replaced by Plays (`src/app.play.test.ts`, `src/tuner.play.test.ts`): the real tree on a test host, with a test clock, a memory Router and a fake microphone given as a Layer, where globals were replaced. happy-dom is used by the mount tests only. `measureInput` and `Microphone.get` are gone. `src/entry.ts` is still outside the suite; hydration no longer is (`ssr`).
 
 ### The "no IP address" mark is inside the event, and only the transport sees it (2026-11-26, Sentry)
 
@@ -1001,6 +1336,7 @@ Version 0.8.0 made the tuner usable without sight, and nobody listened to it: no
 - **What to do.** `Server.renderToString` calls the real `view` with a builder of its own, and what it returns carries the `title` and `canonical` of the Document the view gave back, unchanged (`repos/foldkit/packages/foldkit/src/experimental/server/server.ts`). `renderApplication` in `src/entry.server.ts` wraps it.
 - **It was already covered.** `src/entry.server.test.ts` reads the title of all five pages and the canonical address of four out of the finished HTML. Breaking `view` to return a fixed title fails seven of its tests, and leaving the canonical address out fails nine. The table in `src/view.test.ts` says the same thing where a reader looks for it.
 - **Where.** "the Document the view returns" in `src/view.test.ts`.
+- **On Effect UI:** replaced. A test draws a page with `HtmlServer.renderToHtml` and `HtmlServer.document` (`src/render.testing.ts`). The title and the canonical link are the root's `head`, tested in "the head follows the page" in `src/main.story.test.ts` and in `src/entry.server.test.ts`. `src/view.test.ts` still holds the table of titles.
 
 ### Put a broken line back from a saved copy, not by replacing in reverse (2026-11-26, process)
 
@@ -1024,6 +1360,7 @@ Version 0.8.0 made the tuner usable without sight, and nobody listened to it: no
 - **What it cannot check on `localhost`.** The report to Sentry: only the live hosts report. Run against the live site it does send one, titled by the script's own error text. Resolve it afterwards.
 - **Only from the tuner's page.** The other pages have no Subscription running to throw in. The screen and its links do not depend on the page.
 - **Where.** The script was session scratch (`crash.ts` in the smoke folder), like the others (see "Checking the real page in headless Chrome, with and without a microphone").
+- **On Effect UI:** the method stands. What it finds is different: the tuner's panel in the tuner's place, the header and the footer still there, and the microphone's track ended with no code of ours. The adapted script made 21 checks, the root's own failure among them.
 
 ### A crash view drops into a Scene, and a runtime can be started in a test (2026-11-26, crash screen)
 
@@ -1034,12 +1371,14 @@ Version 0.8.0 made the tuner usable without sight, and nobody listened to it: no
 - **Reading whether a click was cancelled.** A listener on `window` runs after the runtime's on `document`, reads `event.defaultPrevented`, and then cancels the click itself so that happy-dom does not try to load the address.
 - **What it pins.** One report, made before the screen is drawn. The screen in place of the app, and not the default one. A plain link cancelled before the crash and still cancelled after it. Each link of the crash screen left to the browser. Removing the `target` from the reload link fails three tests.
 - **Where.** `src/crash.scene.test.ts`, `src/crash.runtime.test.ts`.
+- **On Effect UI:** the Scene stands (`src/crash.scene.test.ts`). The runtime test is now a mount test, `src/crash.mount.test.ts`: a small app whose `update` throws, mounted with `BrowserHost.mount` in happy-dom, with the browser Router. Its test names say what it pins: one report, made before the screen is drawn, the screen in place of the app, a plain link dead after the crash, each link of the screen left to the browser, and an empty page when the fallback itself throws.
 
 ### A Scene selector can read an element's key (2026-11-26, tunings)
 
 - **What happens.** A key is a field of the virtual node, not an attribute, so it is not in the page a browser shows and `toHaveAttr` cannot see it. Scene's selectors can: an attribute test on the name `key` is matched against the node's key (`matchesAttribute` in `repos/foldkit/packages/foldkit/src/test/query.ts`). So `selector('[aria-label="Strings"] [key="banjo-4"]')` finds the fifth chip of the banjo.
 - **Why it matters.** It lets a test show that the view passes on the key a function made for it, without exporting the view's parts.
 - **Where.** "each chip is keyed by its tuning and its place in it" in `src/scene.test.ts`.
+- **On Effect UI:** the key is read another way: a node a Scene returns carries `elementKey` ("each chip is keyed by its tuning and its place in it" in `src/tuner.scene.test.ts`).
 
 ### An example of a value that is not on the list will one day be on it (2026-11-26, tunings)
 
@@ -1054,6 +1393,7 @@ Version 0.8.0 made the tuner usable without sight, and nobody listened to it: no
 - **Why that is awkward here.** In the app the microphone usually answers first and the timer reports afterwards. Resolving the timer first, with its real Message, marks the start slow, which is the other case.
 - **Fix.** The timer's Message carries the number of its attempt, and `update` ignores a number that is not the current attempt's. A test resolves the Command with a number no attempt has (`timerSetAside`), which takes it off the pending list and changes nothing. A Story test then sends the real report by hand, with `message(...)`, at the point in the order it wants. Foldkit's own tests for its hover intent component do the same (`resolveStaleOpen` in `repos/foldkit/packages/ui/src/hoverIntent/story.test.ts`).
 - **Where.** `timerSetAside` in `src/story.test.ts` and `src/scene.test.ts`.
+- **On Effect UI:** no longer needed. A Story and a Scene have `keepPending(Command)`, which sets a pending Command aside unanswered. The attempt number stays, for the reason in "The tuner says what it is waiting for, by the clock".
 
 ### Files that are not code can still be held to the code (2026-11-25, going public)
 
@@ -1068,6 +1408,7 @@ Version 0.8.0 made the tuner usable without sight, and nobody listened to it: no
 - **What I got wrong first.** The first version of this entry said the function could not be tested, and pinned only the list of paths and a constant. The review found the option.
 - **What is still by hand.** That the files are written and served. `bun run preview` serves `dist/client`, but Vite's preview answers `/how-to` with the tuner's file (open `/how-to/`), and the browser rebuilds a page that does not match without a word, so a click-through looks right even if `how-to/index.html` were missing. Look at the files, or fetch `/how-to` from a Vercel preview.
 - **Where.** `src/entry.server.test.ts`.
+- **On Effect UI:** there is no build id. Tests render each path with `src/render.testing.ts`. What is still by hand has changed too: on 2026-12-09 Vite's preview answered `/how-to` with an empty 404, not with the tuner's file, so open `/how-to/`.
 
 ### A Scene test cannot follow a link (2026-11-25, routing)
 
@@ -1075,6 +1416,7 @@ Version 0.8.0 made the tuner usable without sight, and nobody listened to it: no
 - **What to do.** Split the proof in three. A Scene test checks that each page shows what it should and that its link has the right `href`. A Story test checks `update`: `ClickedLink` returns the navigation Command, and `ChangedUrl` sets the route. The click through itself, with back and forward, was a check by hand in headless Chrome until 2026-11-26. It is now a test that starts a runtime (the entry "The real app runs in happy-dom" above). `src/entry.ts` and its `routing` option are still outside the suite: the test wires the app itself.
 - **Also.** A scene has no assertion for the document's title, so the title is a pure function, `pageTitle`, with a test of its own.
 - **Where.** "pages" in `src/scene.test.ts`, "routing" in `src/story.test.ts`, `src/view.test.ts`, `src/app.runtime.test.ts`.
+- **On Effect UI:** still true. A Scene checks each link's `href` ("pages" in `src/app.scene.test.ts`), a Play moves between pages on a memory Router, Back included (`src/app.play.test.ts`), and `src/crash.mount.test.ts` shows the browser Router taking a real click. There is no `ClickedLink` for a Story to test.
 
 ### A test can pass because the thing it guards never runs in a test (2026-11-24, Sentry)
 
@@ -1100,16 +1442,19 @@ Version 0.8.0 made the tuner usable without sight, and nobody listened to it: no
 - **What happens.** `resolveAll` resolves the Commands that are pending and ignores the pairs that match nothing. Three Story tests list Listbox and Popover Commands (`FocusButton`, `UnlockScroll`, `RestoreInert`) that `update` does not return on that path, so those lines assert nothing. `resolveAllExact` fails on an unused pair.
 - **What to do.** Prefer `resolveAllExact`, or `Command.expectExact` first. The three tests were tightened on 2026-11-26: each now lists only what is returned, and making the Popover or the Listbox modal, which adds the two Commands, fails them.
 - **Where.** The "tuning" tests and "closing the A4 menu" in `src/story.test.ts`.
+- **On Effect UI:** no longer applies. A Story fails if a Command is left unsettled, and `expectExact` passes only when the Commands it names are the ones pending.
 
 ### Story has no managed-resource steps; Scene does (2026-11-24, tuner)
 
 - **What to do.** In a Story test, "the microphone is required exactly while starting or listening" is tested by calling `managedResources.microphone.modelToMaybeRequirements` directly. A Scene test can use `ManagedResource.acquire`, `failAcquire` and `release`.
 - **Where.** `src/story.test.ts`, `src/scene.test.ts`.
+- **On Effect UI:** replaced. There is no managed resource. A Story reads which Subscriptions are listed (`s.subscriptions`), and a Scene delivers a Subscription's Message with `subscription(key, message)`.
 
 ### Scene's `Mount.resolve` takes the child component's own Message (2026-11-24, tuner)
 
 - **Symptom.** A type and schema error when resolving a Popover's mount with `Message.GotA4PopoverMessage({ … })`.
 - **Fix.** Pass the component's Message, unwrapped: `Popover.Message.CompletedAnchorPopover()`.
+- **On Effect UI:** no longer applies. A child's Mounts are the child's and never reach its parent's Scene.
 
 ### Scope a locator to the part of the page it is about (2026-11-24, tuner)
 
@@ -1123,6 +1468,7 @@ Version 0.8.0 made the tuner usable without sight, and nobody listened to it: no
 - **No microphone.** Leave out the last two flags. The VM has no audio device, so the page gets `NotFoundError`, which is the one failure that can be produced on demand to send a real report to Sentry.
 - **What it is run with.** `/usr/bin/google-chrome` and the `playwright-core` already installed in `~/projects/stem-shovel`. The scripts were session scratch and are not in the repository.
 - **What it covers that the suite does not.** Stacking order and where an open list lands, a real microphone, the takeover of a prerendered page, and everything about what Sentry receives from a built site. Until 2026-11-26 it was also the only click-through of the picker, the menu and the pages. Those are in the suite now.
+- **On Effect UI:** the method stands, and every script was run on both builds for the port. The takeover of a prerendered page is in the suite now (`ssr`). Stacking, where a list lands, where Tab lands, a real microphone and what Sentry receives are still seen only there.
 
 ## Sentry
 
@@ -1205,6 +1551,7 @@ Version 0.8.0 made the tuner usable without sight, and nobody listened to it: no
 - **Symptom.** The Model attached to a crash report showed "[Object]" where the current reading should be.
 - **Cause.** The SDK keeps three levels of nested data by default. A `Listening` Model is deeper.
 - **Fix.** `normalizeDepth: 10`, with a test that sends a real `Listening` Model.
+- **On Effect UI:** still needed. The report's `model` is now an object of Models keyed by component, one level deeper than before. By counting levels, ten is still enough; I did not read a report in Sentry to see it.
 
 ### What the Sentry connector can and cannot do (2026-11-24, Sentry)
 
@@ -1301,6 +1648,7 @@ Version 0.8.0 made the tuner usable without sight, and nobody listened to it: no
 
 - **What happens.** `h.Class` takes a template string with a class on each line. Foldkit splits the string on any white space (`classObjectFor` in its `html` module), so the element and the prerendered HTML come out the same as from one long line. Tailwind finds the names either way, since it reads the source as text.
 - **Where.** `PAGE_CLASS` in `src/layout.ts`, `LINK_CLASS` in `src/page/link.ts`, the brand in `src/header.ts`.
+- **On Effect UI:** still written that way, and the app now splits the string itself: `.class(...)` is given tokens, made by `tokens` in `src/page/link.ts`. The attribute comes out as Foldkit wrote it.
 
 ### Three things rename the script on a deploy that did not change it (2026-11-26, build)
 
@@ -1312,12 +1660,14 @@ Version 0.8.0 made the tuner usable without sight, and nobody listened to it: no
 - **What was not, and why.** A stable build id by itself changes nothing on Vercel, because of cause 2. Removing both means an id made from the files the script is built from, and the release taken out of the script: `release.inject: false` for the plugin, the commit written into each page by `src/entry.server.ts`, and `initSentry` reading it from the page. That moves how a report gets its release, with the proof only on the live site, for a small gain: of the 19 commits on `main` so far, one left the script's inputs alone and one more touched only tests. A change and its documents go in one pull request here, and every release changes the version, which is in the script. In the backlog.
 - **Would a stable id be safe?** For hydration, yes. A page names its script by a hash of the script's contents, so a page can only ever load the script it was built with, whatever the two ids say. The id guards the case where that pairing can go wrong: a script with a fixed name, or pages drawn by a server at request time.
 - **Where.** `foldkit()` and `sentryVitePlugin()` in `vite.config.ts`; `src/styles.css`. The design is `docs/superpowers/specs/2026-11-26-script-size-and-caching-design.md`.
+- **On Effect UI:** cause 1 is gone: Effect UI has no build id. Causes 2 and 3 stand. Whether two builds of one commit now give the same script was not measured.
 
 ### Where the script's bytes are (2026-11-26, build)
 
 - **Measured.** The script is 512 kB, 166 kB as gzip. By its source map, in bytes of the minified file: Effect 153.8 kB (30.5%), Foldkit 150.2 kB (29.8%), Sentry 90.6 kB (18.0%), Foldkit UI 47.3 kB (9.4%), the app itself 42.2 kB (8.4%), Floating UI, which Foldkit UI uses, 17.3 kB (3.4%), Vercel Analytics 1.9 kB.
 - **What it means.** Three fifths of the script is the framework and Effect. Sentry is under a fifth, and most of that is its core (65.7 kB), which every report passes through. The switches that trim it save 1% (the Sentry section, "What the SDK's size switches save").
 - **How.** A build with `build.sourcemap: true`, then each mapped span of the minified file counted against the package its source is in. A throwaway script, not in the repository.
+- **On Effect UI:** a measurement of the Foldkit build. The script is now 553 kB, and its split by package was not measured again ("The size of the script on Effect UI", under "Effect UI").
 
 ### An SVG that a browser draws inline can still fail as an image (2026-11-24, favicon)
 
@@ -1338,6 +1688,7 @@ Version 0.8.0 made the tuner usable without sight, and nobody listened to it: no
 ### Comments in a hand-written HTML file are served (2026-11-24, build)
 
 - **What happens.** Vite does not strip HTML comments. While the project had an `index.html`, its teaching comments took the built file from 0.7 kB to 3.4 kB and were readable in the page source. Since 2026-11-25 every page is written by the build and carries no comments. Comments in TypeScript and CSS are removed by the build.
+- **On Effect UI:** the project has an `index.html` again, the template the build pours each page into. It carries no comments, for this reason.
 
 ### The lint and TypeScript configuration files carry comments (2026-11-24, tooling)
 
@@ -1409,6 +1760,7 @@ Read from the live site with curl, before the worker was written, because a work
 - **Symptom.** Each page is a folder holding an `index.html`, and Vercel also answered at that file's own address. The app has no route for such a path, so `/index.html` showed the tuner and then replaced it with "Page not found".
 - **Fix.** Two permanent redirects in `vercel.json`: `/index.html` to `/`, and any `…/index.html` to its folder. A redirect is applied before any file is served.
 - **Where.** `redirects` in `vercel.json`; `src/site.test.ts`.
+- **On Effect UI:** still true and still needed. Opened at `/index.html` without the redirect, the port draws the tuner's file and then "Page not found", with a warning in the console.
 
 ### The Content Security Policy: what the app needed, and how it was tried (2026-11-25, going public)
 
@@ -1418,6 +1770,7 @@ Read from the live site with curl, before the worker was written, because a work
 - **Not tried before merging:** a report to Sentry under the policy, because only the live hosts report. Checked after.
 - **Previews.** Vercel's own toolbar on a preview loads from another origin and is refused by the policy. Accepted.
 - **Where.** `headers` in `vercel.json`; `src/site.test.ts`.
+- **On Effect UI:** the policy is unchanged, and the port gave no violation through full use of the tuner (13 checks). Whether `style-src-attr 'unsafe-inline'` is still needed was not tried without it. Each page now carries its state as `<script type="application/json">`, which is data and not a script, so `script-src 'self'` does not govern it.
 
 ### Vercel's analytics script ignores automated browsers (2026-11-25, analytics)
 
@@ -1447,6 +1800,7 @@ Read from the live site with curl, before the worker was written, because a work
 - **Before prerendering.** The app was client-rendered with routing for a day, and `vercel.json` rewrote every path that was not a file to `index.html`. An unknown address was answered 200: a "soft 404".
 - **Checking it locally.** Vite's preview does not serve `404.html` for a missing file. A static server that does is a dozen lines of Bun.
 - **Where.** `NOT_FOUND_PATH` in `src/entry.server.ts`; the `build` script in `package.json`; `src/page/notFound.ts`.
+- **On Effect UI:** no longer moved. Effect UI's plugin writes a 404 answer to `404.html` itself. It is the other pages that are moved now, by `scripts/pages.ts`. `NOT_FOUND_PATH` is in `src/pages.ts`.
 
 ### `oktuner.com` redirects to `www.oktuner.com` (2026-11-24, Vercel)
 

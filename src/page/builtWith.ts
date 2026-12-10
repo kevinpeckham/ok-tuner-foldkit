@@ -7,24 +7,23 @@
 // does here.
 //
 // Like the how-to page it is static: a view function and nothing more, with
-// its content kept as data above it. `view` in src/view.ts calls it when
-// the route is `BuiltWith`, and the footer on every page links to it
-// (src/footer.ts).
+// its content kept as data above it. The root's view in src/main.ts calls
+// it when the route is `BuiltWith`, and the footer on every page links to
+// it (src/footer.ts).
 //
 // Keep the list to what the app really depends on (package.json,
 // vite.config.ts, vercel.json), and change it when that changes.
 import { Array } from 'effect'
-import { type Html, type HtmlBuilder } from 'foldkit/html'
+import { type Html } from 'effect/ui/html'
 
-import { type Message } from '../main'
-import { tunerRouter } from '../route'
+import { AppRoute } from '../route'
 import { GITHUB_URL, LIGHTNING_JAR_URL, STEM_SHOVEL_URL } from '../site'
-import { pageHeadingAttributes, textLink } from './link'
+import { pageHeading, textLink } from './link'
 
 // One card: the name of a thing, where to read about it, and what it does
 // in this app. `Readonly<{...}>` is the house way to write a record type
-// that is not a Schema (FOLDKIT.md, "Code Style"): nothing here is part of
-// the Model, so plain types will do.
+// that is not a Schema (EFFECT-UI.md, "Project conventions"): nothing here
+// is part of a Model, so plain types will do.
 type Item = Readonly<{ name: string; url: string; what: string }>
 
 // A titled group of cards, with a line under the title.
@@ -41,14 +40,14 @@ const GROUPS: ReadonlyArray<Group> = [
     blurb: 'A web page, so it runs in the browser you already have.',
     items: [
       {
-        name: 'Foldkit',
-        url: 'https://foldkit.dev',
-        what: 'The framework: one Model, Messages and a pure update function, after the Elm architecture. Its components draw the tuning list, the settings menu and the level meter.',
+        name: 'Effect UI',
+        url: 'https://ui.effect.website',
+        what: 'The framework: components that each have a Model, Messages and a pure update function, after the Elm architecture. Its kit draws the tuning list and the settings menu. OK Tuner was first built with Foldkit, which Effect UI grew out of.',
       },
       {
         name: 'Effect',
         url: 'https://effect.website',
-        what: 'The library Foldkit is built on: typed effects, schemas and streams.',
+        what: 'The library Effect UI is part of: typed effects, schemas and streams.',
       },
       {
         name: 'TypeScript',
@@ -137,78 +136,63 @@ const GROUPS: ReadonlyArray<Group> = [
 
 // One card. The name is the link, and its text is the link's accessible
 // name: there is no `aria-label` to drift from what is shown. The link goes
-// to another site, which the runtime reports as an external link, and
-// `update` answers with a full page load (`LoadExternal` in src/main.ts).
-const itemView = (item: Item, h: HtmlBuilder<Message>): Html =>
-  h.li(
-    [h.Class('rounded-md border border-white/20 p-3 bg-blue-300/5')],
-    [
-      h.a(
-        [
-          h.Href(item.url),
-          h.Class(
-            'rounded-sm font-[500] opacity-95 underline-offset-4 underline hover:opacity-100 hover:text-accent focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-white',
-          ),
-        ],
-        [item.name],
-      ),
-      h.p([h.Class('mt-3 opacity-90')], [item.what]),
-    ],
-  )
+// to another site, so the Router leaves the click to the browser, which
+// loads the address (src/page/link.ts).
+const itemView = <M>(h: Html.H<M>, item: Item) =>
+  h.li
+    .class('rounded-md border border-white/20 p-3 bg-blue-300/5')
+    .children(
+      h.a
+        .attr('href', item.url)
+        .class(
+          'rounded-sm font-[500] opacity-95 underline-offset-4 underline hover:opacity-100 hover:text-accent focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-white',
+        )
+        .children(item.name),
+      h.p.class('mt-3 opacity-90').children(item.what),
+    )
 
 // One group: its title, its line, and its cards in a grid of one column on
 // a phone and two from Tailwind's `sm` width up. The lists are not keyed:
 // they never change, so there is nothing for a key to keep track of.
-const groupView = (group: Group, h: HtmlBuilder<Message>): Html =>
-  h.section(
-    [h.Class('mt-12')],
-    [
-      h.h2([h.Class('font-semibold text-accent')], [group.title]),
-      h.p([h.Class('mt-1 max-w-prose opacity-90')], [group.blurb]),
-      h.ul(
-        [h.Class('mt-3 grid gap-4 sm:grid-cols-2')],
-        Array.map(group.items, item => itemView(item, h)),
-      ),
-    ],
-  )
+const groupView = <M>(h: Html.H<M>, group: Group) =>
+  h.section
+    .class('mt-12')
+    .children(
+      h.h2.class('font-semibold text-accent').children(group.title),
+      h.p.class('mt-1 max-w-prose opacity-90').children(group.blurb),
+      h.ul
+        .class('mt-3 grid gap-4 sm:grid-cols-2')
+        .children(Array.map(group.items, item => itemView(h, item))),
+    )
 
-// The page. A child array can hold text and elements side by side, which is
-// how a link sits inside a sentence: the strings become text nodes around
-// the `<a>`. `...Array.map(...)` spreads the groups in among the fixed
-// children.
-/** The Built With page. */
-export const view = (h: HtmlBuilder<Message>): Html =>
+// The page. Children can be text and elements side by side, which is how a
+// link sits inside a sentence: the strings become text around the `<a>`.
+// A child can also be an array, so `Array.map(GROUPS, ...)` puts the groups
+// in among the fixed children. The heading is `pageHeading(h, page)`
+// (src/page/link.ts): focus moves there when the page appears.
+export const view = <M>(h: Html.H<M>) =>
   h.div(
-    [],
-    [
-      // The heading that names this page: focus moves here when the page
-      // appears (src/page/link.ts, `pageHeadingAttributes`).
-      h.h1(
-        [
-          ...pageHeadingAttributes(h),
-          h.Class('mt-8 font-semibold text-[20px] outline-none lg:text-[22px]'),
-        ],
-        ['Built with'],
+    pageHeading(h, 'built-with')
+      .class('mt-8 font-semibold text-[20px] outline-none lg:text-[22px]')
+      .children('Built with'),
+    h.p
+      .class('mt-3 leading-relaxed max-w-prose opacity-90')
+      .children(
+        'OK Tuner is open source and made mostly of other open-source work. This is the list, for the curious and for anyone who wants to run their own copy. The code is on ',
+        textLink(h, GITHUB_URL, 'GitHub'),
+        '.',
       ),
-      h.p(
-        [h.Class('mt-3 leading-relaxed max-w-prose opacity-90')],
-        [
-          'OK Tuner is open source and made mostly of other open-source work. This is the list, for the curious and for anyone who wants to run their own copy. The code is on ',
-          textLink(GITHUB_URL, 'GitHub', h),
-          '.',
-        ],
+    Array.map(GROUPS, group => groupView(h, group)),
+    h.p
+      .class('mt-8 opacity-90')
+      .children(
+        'Built by ',
+        textLink(h, LIGHTNING_JAR_URL, 'Lightning Jar'),
+        ', a small web studio. Ported from the tuner in ',
+        textLink(h, STEM_SHOVEL_URL, 'Stem Shovel'),
+        '.',
       ),
-      ...Array.map(GROUPS, group => groupView(group, h)),
-      h.p(
-        [h.Class('mt-8 opacity-90')],
-        [
-          'Built by ',
-          textLink(LIGHTNING_JAR_URL, 'Lightning Jar', h),
-          ', a small web studio. Ported from the tuner in ',
-          textLink(STEM_SHOVEL_URL, 'Stem Shovel', h),
-          '.',
-        ],
-      ),
-      h.p([h.Class('mt-6')], [textLink(tunerRouter(), 'Back to the Tuner', h)]),
-    ],
+    h.p
+      .class('mt-6')
+      .children(textLink(h, AppRoute.Tuner.href(), 'Back to the Tuner')),
   )

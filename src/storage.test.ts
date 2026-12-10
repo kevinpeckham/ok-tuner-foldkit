@@ -24,11 +24,12 @@
 // was a review that found it, not a test (FINDINGS.md, "Blocked site storage
 // throws while the storage layer is built, outside the typed error channel").
 
-import { Effect } from 'effect'
+import { Effect, Layer } from 'effect'
 import { afterEach, describe, expect, test } from 'vitest'
 
-import { LoadPreferences, Message, SavePreferences } from './main'
+import { preferencesStoreLayer } from './platform'
 import { DEFAULT_PREFERENCES, STORAGE_KEY } from './preferences'
+import { LoadPreferences, SavePreferences, TunerMessage } from './tuner'
 
 // The test environment's real `localStorage` property, kept so that
 // `afterEach` can put it back.
@@ -58,23 +59,50 @@ afterEach(() => {
 
 // The Command never fails: whatever happens it ends in
 // `CompletedLoadPreferences`, carrying the saved values or the defaults.
+// The Command's body, as the app runs it: `make` issues the Command and
+// `.effect` is its work, which needs the Command's own Layer. Under it is the
+// store the browser entry provides: `localStorage`, or memory when storage is
+// blocked.
+const load = () =>
+  Effect.runPromise(
+    LoadPreferences.make().effect.pipe(
+      Effect.provide(
+        LoadPreferences.layer.pipe(Layer.provide(preferencesStoreLayer)),
+      ),
+    ),
+  )
+
+const save = (preferences: {
+  readonly tuningId: string
+  readonly a4: number
+}) =>
+  Effect.runPromise(
+    SavePreferences.make(preferences).effect.pipe(
+      Effect.provide(
+        SavePreferences.layer.pipe(Layer.provide(preferencesStoreLayer)),
+      ),
+    ),
+  )
+
 describe('LoadPreferences', () => {
   // `Effect.runPromise(effect)` runs an Effect and returns a Promise of its
   // result. An Effect is only a description of work until something runs it.
-  // In the app the Foldkit runtime does that. In a test, this call does.
+  // In the app the Effect UI runtime does that. In a test, this call does.
   test('reads the saved tuning and A4', async () => {
     localStorage.setItem(STORAGE_KEY, '{"tuningId":"bass","a4":442}')
 
-    expect(await Effect.runPromise(LoadPreferences().effect)).toEqual(
-      Message.CompletedLoadPreferences({
+    expect(await load()).toEqual(
+      TunerMessage.CompletedLoadPreferences({
         preferences: { tuningId: 'bass', a4: 442 },
       }),
     )
   })
 
   test('with nothing saved, it answers with the defaults', async () => {
-    expect(await Effect.runPromise(LoadPreferences().effect)).toEqual(
-      Message.CompletedLoadPreferences({ preferences: DEFAULT_PREFERENCES }),
+    expect(await load()).toEqual(
+      TunerMessage.CompletedLoadPreferences({
+        preferences: DEFAULT_PREFERENCES,
+      }),
     )
   })
 
@@ -83,40 +111,27 @@ describe('LoadPreferences', () => {
   test('with site storage blocked, it answers with the defaults', async () => {
     blockStorage()
 
-    expect(await Effect.runPromise(LoadPreferences().effect)).toEqual(
-      Message.CompletedLoadPreferences({ preferences: DEFAULT_PREFERENCES }),
+    expect(await load()).toEqual(
+      TunerMessage.CompletedLoadPreferences({
+        preferences: DEFAULT_PREFERENCES,
+      }),
     )
   })
 })
 
 describe('SavePreferences', () => {
-  // `SavePreferences({ ... })` builds a Command, and `.effect` is the Effect
-  // inside it: the work the runtime would run. Running it here is how a
-  // Command's side effect is tested. The Effect ends with one of the
-  // Command's two result Messages, and that Message is what `runPromise`
-  // resolves with. The preferences are stored as one JSON string under one
-  // key.
   test('writes the tuning and A4', async () => {
-    const result = await Effect.runPromise(
-      SavePreferences({ tuningId: 'drop-d', a4: 442 }).effect,
-    )
-
-    expect(result).toEqual(Message.SucceededSavePreferences())
+    await save({ tuningId: 'drop-d', a4: 442 })
     expect(localStorage.getItem(STORAGE_KEY)).toBe(
       '{"tuningId":"drop-d","a4":442}',
     )
   })
 
-  // With storage blocked the Command does not throw. It ends with
-  // `FailedSavePreferences`, and `story.test.ts` shows what `update` does
-  // with that: the choice stays in place for the visit.
-  test('with site storage blocked, saving reports a failure and does not crash', async () => {
+  // The Command is silent: it has no Message to answer with, so a save
+  // that could not be made is not told to `update`, and the choice stays
+  // in place for the visit. What there is to hold is that it does not fail.
+  test('with site storage blocked, saving does not crash', async () => {
     blockStorage()
-
-    const result = await Effect.runPromise(
-      SavePreferences({ tuningId: 'drop-d', a4: 442 }).effect,
-    )
-
-    expect(result).toEqual(Message.FailedSavePreferences())
+    await expect(save({ tuningId: 'drop-d', a4: 442 })).resolves.toBeDefined()
   })
 })

@@ -5,18 +5,22 @@
 // in the browser, when `bun run dev` or `bun run build` starts, and the
 // object exported at the bottom configures both.
 //
-// There is no `index.html`. The site is prerendered: a build writes each
-// page as an HTML file by running the app once for it, through
-// `src/entry.server.ts`, and the browser's script, `src/entry.ts`, then
-// takes that HTML over. The Foldkit plugin's options below set this up.
+// The site is prerendered: a build writes each page as an HTML file by
+// running the app once for it, through `src/entry.server.ts`, and the
+// browser's script, `src/entry.ts`, then takes that HTML over ("hydrates"
+// it). `index.html` at the top of the project is the template every page is
+// written into: it holds the tags that are the same on every page and a
+// marker, `<!--app-html-->`, where the page itself goes. Effect UI's plugin
+// below sets this up.
 //
-// It sets up four plugins:
+// It sets up five plugins:
 //   1. Varlock loads the environment: `.env.schema`, with values from
 //      1Password.
 //   2. Tailwind turns the utility classes written in `src/view.ts` into CSS.
-//   3. Foldkit supplies what a Foldkit app needs from the build. Its comment
-//      below says what that is.
-//   4. Sentry uploads source maps, on Vercel builds only.
+//   3. Effect UI's server plugin draws the pages, in development and in a
+//      build. Its comment below says how.
+//   4. Effect UI's devtools, in development only.
+//   5. Sentry uploads source maps, on Vercel builds only.
 //
 // Two things to know before changing it.
 //   - It is not type-checked or linted: `tsc` and the lint cover `src` only.
@@ -34,9 +38,10 @@
 
 // `defineConfig` returns the object it is given. It is there for the types:
 // the editor can complete and check the options.
+import { plugin as effectUiServer } from 'effect/ui/html/HtmlServerVite'
 import { defineConfig } from 'vite'
 
-import { foldkit } from '@foldkit/vite-plugin'
+import { DevToolsVite } from '@effect/ui-devtools/node'
 import { sentryVitePlugin } from '@sentry/vite-plugin'
 import tailwindcss from '@tailwindcss/vite'
 
@@ -86,68 +91,43 @@ export default defineConfig({
     // The Vite plugin of Tailwind CSS v4. `src/styles.css` begins with
     // `@import 'tailwindcss'`, and this plugin generates the CSS for the
     // utility classes the source files use. It needs nothing special for
-    // Foldkit: the view gives class names as plain strings
-    // (`h.Class('...')`).
+    // Effect UI: the view gives class names as plain strings
+    // (`.class('...')`).
     tailwindcss(),
-    // Foldkit's Vite plugin, `@foldkit/vite-plugin`. `foldkit()` returns
-    // several plugins as an array, which Vite flattens. What they do for
-    // this app:
-    //
-    //   - View identity, in development and in production builds. The app's
-    //     modules are rewritten so that the Html a view function returns is
-    //     stamped with that function's identity (its module path and name).
-    //     The runtime uses the stamp when it compares the old and new view:
-    //     if the function that produced a position has changed, it replaces
-    //     the DOM node instead of patching it, so DOM state cannot carry
-    //     over from one view to another. This is why FOLDKIT.md ("View")
-    //     says never to key branches. Without the plugin, every branch
-    //     point would need a key written by hand.
-    //
-    //   - Model preservation, in development only. When a file is saved the
-    //     page reloads in full, and the plugin gives the Model from before
-    //     the reload back to the runtime, so the app keeps its state. `init`
-    //     does not run on that path, which is behind FINDINGS.md, "In
-    //     development the page can boot already 'listening'".
-    //
-    //   - The devtools overlay, in development. It is mounted automatically
-    //     because `@foldkit/devtools` is installed as a dev dependency, and
-    //     it is left out of production builds.
-    //
-    //   - The devtools MCP relay, in development. A local WebSocket through
-    //     which the `foldkit_*` tools of `@foldkit/devtools-mcp` inspect the
-    //     running app (FOLDKIT.md, "Debugging").
-    //
-    //   - Dependency settings. It makes sure the app loads a single copy of
-    //     `foldkit`, and has Vite pre-bundle the Effect modules that Foldkit
-    //     imports, so that Foldkit and the app share one copy of Effect.
-    //
-    // The `ssr` option turns on server rendering, which here means
-    // prerendering: there is no server once the site is built.
-    //   - `serverEntry`: the file that renders a page for a request. In
-    //     development the dev server calls it for every page the browser
-    //     asks for, so pages are drawn the same way as in a build.
-    //   - `clientEntry`: the browser's script. With `build` set, the build
-    //     starts from this script and not from an `index.html`, and the
-    //     server entry produces the whole document.
-    //   - `build.prerender`: after bundling, the plugin calls the server
-    //     entry once for each path in its `prerenderPaths` and writes the
-    //     result to a file. `origin` is the site's address, used to make
-    //     the request for each path.
-    // A build therefore runs twice over: once for the browser, into
-    // `dist/client`, which is what Vercel serves (`vercel.json`), and once
-    // for Node, into `dist/server`, which exists only to do the rendering.
-    //
-    // NOTE: Foldkit marks server rendering experimental. Sources: the
-    // README in `repos/foldkit/packages/vite-plugin-foldkit/`, and for
-    // `build.prerender`, `prerenderPaths` and the two output folders,
-    // `src/build.ts` beside it.
-    foldkit({
-      ssr: {
-        serverEntry: '/src/entry.server.ts',
-        clientEntry: '/src/entry.ts',
-        build: { prerender: { origin: 'https://www.oktuner.com' } },
-      },
+    // Effect UI's server rendering. It is a module of the `effect` package
+    // itself, not a separate plugin package.
+    //   - In `vite dev` every request for a page is answered by running
+    //     `src/entry.server.ts`, so the dev server sends the same HTML a
+    //     build would write, and the browser hydrates it.
+    //   - In `vite build` it builds the browser's bundle, then the server
+    //     entry, asks the server entry for each address in its `prerender`
+    //     list, and writes each answer as an HTML file in `dist/client`.
+    //     The server bundle is thrown away afterwards: nothing runs on a
+    //     server in production.
+    //   - `entry` is the server entry. `origin` is the site the pages are
+    //     drawn for: the app reads it to write each page's canonical link
+    //     and to decide the page may be indexed (`src/site.ts`).
+    // A build writes `/how-to` as `how-to.html`. The site serves it as
+    // `how-to/index.html`, so `scripts/pages.ts` moves the files afterwards
+    // (see `package.json`, "build").
+    effectUiServer({
+      entry: '/src/entry.server.ts',
+      origin: 'https://www.oktuner.com',
     }),
+    // Effect UI's devtools, from the `@effect/ui-devtools` package. The
+    // plugin does something only in `vite dev`: a build, a preview and the
+    // tests get nothing from it, so none of it reaches a visitor.
+    //   - It puts an inspector in a corner of the page: every Message, the
+    //     Model before and after, the Commands issued, and a slider that
+    //     repaints the page as it was at any earlier Message.
+    //   - It keeps the page's state across an edit where it can ("hot"
+    //     edits).
+    //   - It runs a local server at `http://127.0.0.1:4774/mcp` that a
+    //     coding agent can connect to (`.mcp.json` names it), to read the
+    //     same log. `dispatch: true` also lets the agent send a Message to
+    //     the running app, which is how it can press On / Off without a
+    //     browser of its own.
+    DevToolsVite.plugin({ dispatch: true }),
     // Sentry's Vite plugin. On a build where it is enabled it uploads the
     // source maps to Sentry and writes a release name into the bundle, which
     // the SDK in `src/sentry.ts` picks up.
@@ -190,6 +170,7 @@ export default defineConfig({
       })),
   ],
   build: {
+    outDir: 'dist/client',
     // Where the built files go is left to Vite's defaults, and one of them
     // is relied on elsewhere: the script and the stylesheet are written to
     // `assets/` (`build.assetsDir`) with a hash of their contents in the
@@ -209,13 +190,20 @@ export default defineConfig({
   environments: {
     ssr: { build: { sourcemap: false } },
   },
+  server: {
+    watch: {
+      // Claude Code keeps the working copies its agents use under
+      // `.claude/worktrees/`, inside this folder. Each is a whole copy of
+      // the project, and without this line the dev server would reload the
+      // page whenever a file changed in one of them.
+      ignored: ['**/.claude/**'],
+    },
+  },
   optimizeDeps: {
     // In development Vite pre-bundles the app's dependencies, and it finds
-    // them by crawling from the entry points. By default it crawls an
-    // `index.html`, and this project has none. `entries` names the entry
-    // points to crawl in its place.
-    // This setting comes unchanged from Foldkit's starter template
-    // (`create-foldkit-app`).
+    // them by crawling from the entry points. `entries` names the one entry
+    // point to crawl, so that the crawl does not depend on what
+    // `index.html` happens to hold.
     entries: ['src/entry.ts'],
   },
 })

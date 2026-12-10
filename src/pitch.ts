@@ -1,6 +1,6 @@
 // pitch.ts: from raw audio samples to "A2, 3 cents sharp".
 //
-// What this file is. The tuner's arithmetic. There is no Foldkit and no
+// What this file is. The tuner's arithmetic. There is no Effect UI and no
 // browser API in it: every function takes numbers and returns numbers, so
 // all of it is tested on synthesised tones in `pitch.test.ts`, with no
 // microphone. It is ported from the Stem Shovel tuner with its behaviour
@@ -9,9 +9,9 @@
 // Where it sits in the app.
 //   - `measure` is called by `readMeasurement` in `src/microphone.ts`, once
 //     per reading (every 50 ms while the tuner listens). What it returns
-//     becomes the payload of the `MeasuredInput` Message in `src/main.ts`.
-//   - `Pitch` is a field type in the Model and in that Message.
-//   - `noteFromFrequency` is used by `update` in `main.ts` (to move the
+//     becomes the payload of the `MeasuredInput` Message in `src/tuner.ts`.
+//   - `Pitch` is a field type in the tuner's Model and in that Message.
+//   - `noteFromFrequency` is used by `update` in `tuner.ts` (to move the
 //     needle) and by `src/view.ts` (to name the note). `frequencyOfMidi` and
 //     `noteName` are used by the view for the row of strings.
 //
@@ -23,15 +23,15 @@
 //   2. Note naming (`noteFromFrequency`): turn a frequency into the nearest
 //      note and how far off it is.
 //
-// Why this file alone uses `for`, `while` and `let`. FOLDKIT.md ("Code
-// Style") says never to use `for` loops or `let` for iteration, and the rest
-// of `src` follows it. Here the cost decides. One reading multiplies about
+// Why this file uses `for`, `while` and `let`. EFFECT-UI.md ("Code style")
+// says never to use `for` loops or `let` for iteration, and the rest of the
+// app's code follows it but for the crash-report log in src/crash.ts. Here the cost decides. One reading multiplies about
 // four million pairs of samples (at 48 kHz: some 1,170 candidate lags, each
 // compared across up to 4,064 samples), up to twenty times a second, on the
 // main thread. A plain loop over a typed array does that with no function
 // call and no intermediate array per sample. The exemption is for this file
-// only: see AGENTS.md, "Conventions that differ from Foldkit's defaults",
-// and FINDINGS.md, "Pitch detection runs in plain loops".
+// only: see AGENTS.md, "Conventions", and FINDINGS.md, "Pitch detection
+// runs in plain loops".
 //
 // Read this file first: it needs nothing else in `src`. Then
 // `src/microphone.ts`.
@@ -48,9 +48,9 @@ import { Option, Schema } from 'effect'
 
 // One detected pitch. `Schema.Struct` describes an object shape as a runtime
 // value, and that value does two jobs.
-//   - It is a Schema, which Foldkit needs: every field of the Model and
-//     every Message payload is declared with Schemas (FOLDKIT.md, "Project
-//     Conventions": "the model is a schema"). `main.ts` uses `Pitch` in
+//   - It is a Schema, which Effect UI needs: every field of a Model and
+//     every Message payload is declared with Schemas (EFFECT-UI.md, "Project
+//     conventions": "A Model is a Schema"). `tuner.ts` uses `Pitch` in
 //     both, as `Schema.Option(Pitch)`: the type of `maybeReading` in the
 //     `Listening` state and of `maybePitch` in the `MeasuredInput` Message.
 //   - The line after it reads the plain TypeScript type back off the Schema
@@ -67,7 +67,7 @@ export type Pitch = typeof Pitch.Type
 
 // A frequency named as a note. A plain TypeScript type, not a Schema,
 // because it is never stored in the Model: `update` and the view work it out
-// from the reading each time they need it (FOLDKIT.md allows plain types
+// from the reading each time they need it (EFFECT-UI.md allows plain types
 // outside the Model).
 //   - `name`: the pitch class, "C" to "B", with ♯ for the notes in between.
 //   - `octave`: scientific pitch notation, in which middle C is C4 and the A
@@ -84,9 +84,9 @@ export type Note = Readonly<{
 
 // What one reading of the microphone gives: how loud the input is (0 to 1)
 // and the pitch, if one was found. The field is called `maybePitch` because
-// this project prefixes every Option-typed value with `maybe` (FOLDKIT.md,
-// "Code Style"). The shape matches the payload of the `MeasuredInput`
-// Message, so `main.ts` passes a Measurement straight to that constructor.
+// this project prefixes every Option-typed value with `maybe` (EFFECT-UI.md,
+// "Code style"). The shape matches the payload of the `MeasuredInput`
+// Message, so `tuner.ts` passes a Measurement straight to that constructor.
 export type Measurement = Readonly<{
   level: number
   maybePitch: Option.Option<Pitch>
@@ -303,7 +303,7 @@ const peakLags = (
 // The result is an `Option`: `Option.none()` for "no pitch", and
 // `Option.some({ frequency, clarity })` otherwise. A caller cannot forget
 // the empty case, because it has to unwrap the Option to get at the pitch:
-// `update` in `main.ts` does so with `Option.match`.
+// `update` in `tuner.ts` does so with `Option.match`.
 /** The pitch of a buffer by McLeod's normalized square difference: the first
  *  strong peak, refined by a parabola. None when nothing periodic enough is
  *  there. The buffer must hold two periods of the lowest pitch wanted. */

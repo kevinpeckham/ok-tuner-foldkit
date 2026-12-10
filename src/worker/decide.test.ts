@@ -12,11 +12,10 @@
 //   NetworkFirst  the network, or the copy on the device if the network
 //                 gives no answer in time.
 import { Option } from 'effect'
-import { fromString } from 'foldkit/url'
 import { describe, expect, test } from 'vitest'
 
-import { pagePaths } from '../entry.server'
-import { AppRoute, urlToAppRoute } from '../route'
+import { pagePaths } from '../pages'
+import { hrefToAppRoute, pathToAppRoute } from '../route'
 import { type RequestFacts, decide } from './decide'
 import { type Kept } from './kept'
 
@@ -124,10 +123,9 @@ describe('page loads', () => {
     '//how-to',
     '/404',
   ])('agrees with the app’s router about %s', address => {
-    const route = Option.match(fromString(`${ORIGIN}${address}`), {
-      onNone: () => AppRoute.NotFound({ path: address }),
-      onSome: urlToAppRoute,
-    })
+    const route = Option.getOrElse(hrefToAppRoute(`${ORIGIN}${address}`), () =>
+      pathToAppRoute(address),
+    )
     const decision = decisionFor(navigation(address))
 
     expect(decision._tag).toBe('NetworkFirst')

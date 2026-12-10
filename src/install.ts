@@ -3,7 +3,7 @@
 // What this file is. A phone can put a web page on its home screen as a
 // tile, which then opens in a window of its own like an app. The site is
 // made installable by files outside src (public/manifest.webmanifest, the
-// icons beside it, and three tags in the head: src/entry.server.ts). This
+// icons beside it, and the tags that name them in `index.html`). This
 // file is the app's side of it: the "Add to Home Screen" control on the
 // home page has to know whether it has anything to offer, and what.
 //
@@ -23,27 +23,29 @@
 // What is in the file, top to bottom:
 //
 //   - `InstallOffer`: those answers as a tagged union. It is a field of
-//     the Model, and the view draws the control from it.
+//     the root's Model and a prop of the tuner, whose view draws the
+//     control from it.
 //   - `installOfferOf`: the rule itself, as a pure function from facts
 //     about the device to one `InstallOffer`. No browser is touched, so
 //     src/install.test.ts tries every case with plain values.
 //   - THE HELD EVENT: where the browser's event is kept until it is
 //     used. It is state outside the Model, on purpose, held by a service
-//     the runtime owns (`InstallPrompts`). Read the NOTE there.
+//     the root component provides (`InstallPrompts`). Read the NOTE there.
 //   - `detectInstallOffer`: an Effect that reads the facts from the
 //     browser and applies the rule.
 //   - `showInstallPrompt`: an Effect that calls `prompt()` on the held
 //     event and waits for the person's answer.
-//   - `installEvents`: the window, typed so that Foldkit's event helpers
-//     know the two events a browser's own types leave out.
+//   - `installPromptOffers` and `installations`: the browser's two events,
+//     each as a Stream for a Subscription to run.
 //
-// How Foldkit uses it. Nothing here is Foldkit's except the union and one
-// type. src/main.ts wraps the two Effects in Commands (`DetectInstallOffer`
-// and `ShowInstallPrompt`), listens for the two events in a Subscription,
-// and holds the `InstallOffer` in the Model. src/entry.ts hands the
-// service's Layer to the runtime as a resource. This file is to those what
-// src/microphone.ts is to the managed resource: the plain module that the
-// Foldkit declarations call into.
+// How Effect UI uses it. Nothing here is Effect UI's except the union.
+// The root component in src/main.ts wraps the two Effects in Commands
+// (`DetectInstallOffer` and `ShowInstallPrompt`), lists the two Streams as
+// Subscriptions, holds the `InstallOffer` in its Model and hands it to the
+// tuner as a prop. It also provides the service's Layer, with
+// `Component.provide` (LAYER in src/main.ts). This file is to those what
+// src/microphone.ts is to the tuner's `microphone` Subscription: the plain
+// module that the Effect UI declarations call into.
 //
 // The sources for every statement about a browser are in the design,
 // docs/superpowers/specs/2026-11-26-add-to-home-screen-design.md, under
@@ -52,19 +54,29 @@
 // From Effect: `Context` and `Layer` (a service and the recipe that builds
 // it: Effect's dependency injection), `Effect` (described work),
 // `MutableRef` (a box whose content can be replaced), `Option` (a value
-// that may be absent) and `Schema` (types that also exist at runtime).
-import { Context, Effect, Layer, MutableRef, Option, Schema } from 'effect'
-// From Foldkit: the `Dom` namespace, for one type, and `defineTaggedUnion`.
-import { type Dom } from 'foldkit'
-import { defineTaggedUnion } from 'foldkit/schema'
+// that may be absent), `Schema` (types that also exist at runtime), and
+// `Queue` and `Stream` (a sequence of values over time, and the queue one
+// is fed through: see `windowEvents` at the foot of the file).
+import {
+  Context,
+  Effect,
+  Layer,
+  MutableRef,
+  Option,
+  Queue,
+  Schema,
+  Stream,
+} from 'effect'
+// From Effect UI: `UiSchema.TaggedEnum`, for the union below.
+import { UiSchema } from 'effect/ui'
 
 // WHAT CAN BE OFFERED
 
 // What the "Add to Home Screen" control can do for this person, now.
 //
-// `defineTaggedUnion` (from `foldkit/schema`) is explained at `TunerState`
-// in src/main.ts: one object, a key per variant, and back come a Schema for
-// the union, a constructor for each variant and an exhaustive `match`.
+// `UiSchema.TaggedEnum` is explained at `TunerState` in src/tuner.ts: one
+// object, a key per variant, and back come a Schema for the union, a
+// constructor for each variant and an exhaustive `match`.
 //
 //   Unavailable  nothing to offer, so no control. It is also what the first
 //                Model says, for every visitor and for the build that
@@ -79,12 +91,12 @@ import { defineTaggedUnion } from 'foldkit/schema'
 //                opens a note with the steps.
 //
 // It is a union and not booleans such as `canPrompt` and `isApple`, so that
-// "can prompt, on an iPhone" cannot be written (FOLDKIT.md, "Code Style").
+// "can prompt, on an iPhone" cannot be written (EFFECT-UI.md, "Code style").
 //
 // Whether the iPhone's note is open is not here. The note is a Popover
-// from `@foldkit/ui`, which keeps that in a Model of its own
-// (`installNote` in src/main.ts).
-export const InstallOffer = defineTaggedUnion({
+// from Effect UI's kit, drawn by the tuner, and the tuner's Model says
+// whether it is open (`isInstallNoteOpen` in src/tuner.ts).
+export const InstallOffer = UiSchema.TaggedEnum({
   Unavailable: {},
   Promptable: {},
   Prompting: {},
@@ -99,8 +111,8 @@ export type InstallOffer = typeof InstallOffer.Type
 // `Schema.Literals` is the Schema of "one of these strings", and the type
 // below is the matching union of string literals. It is a Schema because it
 // travels in a Message (`CompletedShowInstallPrompt` in src/main.ts), and
-// every field of a Message is one. The strings are capitalised, which is
-// Foldkit's convention for literals.
+// every field of a Message is one. The strings are capitalised, like the
+// tags of a union, which is this project's convention for literals.
 //
 //   Accepted     the person agreed, and the browser is installing the app
 //   Dismissed    the person closed the prompt
@@ -215,34 +227,35 @@ export interface InstallPromptEvent extends Event {
 
 // NOTE: this is state outside the Model, and it is deliberate.
 //
-// Why it cannot be in the Model. The Model is a Schema of plain data.
-// Foldkit encodes it, saves it across a reload in development, and shows
-// it in the DevTools. The install event is a live object made by the
+// Why it cannot be in the Model. A Model is a Schema of plain data. Effect
+// UI encodes it: the build writes each component's Model into the page as
+// JSON, and the devtools show it. The install event is a live object made
+// by the
 // browser: it cannot be encoded, a copy of it is useless, and `prompt()`
 // has to be called on the very object the browser handed over. So the
 // object is kept outside, and the Model holds a plain fact about it: the
 // `InstallOffer` says `Promptable` when there is an event to use.
 //
-// Where it is, then. In a service that the runtime owns. Foldkit calls
-// such a thing a resource: one long-lived instance, built once when the
-// app starts, shared by every Command and Subscription that asks for it,
-// and gone with the runtime. That is this event's lifetime exactly. The
-// Subscription that hears the event writes to the service, and the two
-// Commands read from it.
+// Where it is, then. In a service that the root component provides. A
+// Layer given to a component with `Component.provide` is built when the
+// component mounts and closed when it unmounts: one instance, shared by
+// every Command and Subscription of the root that asks for it, and gone
+// with the root. That is this event's lifetime exactly. The Subscription
+// that hears the event writes to the service, and the two Commands read
+// from it.
 //
 // It is not a variable at the top of this file, which would be the
-// shortest way to write it. Foldkit's lint rules refuse one
-// (`foldkit/no-module-level-mutable-state`), and for a reason: a module
-// variable is shared by everything that imports the module, outlives any
-// one run of the app, and is invisible in every signature. A service is
-// asked for by name. The type of each Effect below says that it needs
-// `InstallPrompts`, the compiler checks that the runtime was given one
-// (src/entry.ts), and each run of the app, and each test, gets its own.
+// shortest way to write it. A module variable is shared by everything that
+// imports the module, outlives any one run of the app, and is invisible in
+// every signature. A service is asked for by name. The type of each Effect
+// below says that it needs `InstallPrompts`, the compiler checks that
+// whatever runs it was given one, and each mount of the app, and each
+// test, gets its own (AGENTS.md, "Conventions").
 //
 // Who touches it. Three things, all of them outside `update` and the view,
-// in the places where a Foldkit app is allowed side effects:
-//   - the Subscription in src/main.ts puts each event in as it arrives
-//     (`hold`);
+// in the places where an Effect UI app is allowed side effects:
+//   - the Stream `installPromptOffers` below, which the root runs as a
+//     Subscription, puts each event in as it arrives (`hold`);
 //   - `showInstallPrompt` below takes the event out and uses it (`take`);
 //   - `detectInstallOffer` below asks whether one is there (`isHeld`).
 //     That is a read of the outside world, like reading
@@ -251,19 +264,18 @@ export interface InstallPromptEvent extends Event {
 // Effects, so they have no way to ask for a service. What they know is
 // what a Message told them.
 //
-// Why not a ManagedResource, which is how the microphone's live object is
-// held. A managed resource is something the app opens when the Model asks
-// for it and closes when the Model stops: `acquire` and `release`, driven
-// by the Model. This is the other way round. The app cannot acquire the
-// event: the browser hands it over when it chooses, or never. And it is
-// not released but spent, by one use. Written as a managed resource,
-// `acquire` would have to be "wait for an event that may never come", and
-// after every use the Model would have to stop asking and ask again. An
-// event that arrives from outside at a time of its own is a Subscription's
-// business, and what the Subscription needs is somewhere to put it.
+// Why it is not held the way the microphone's live object is, inside the
+// Scope of one Subscription (src/microphone.ts). The microphone is
+// something the app opens when the Model asks for it and closes when the
+// Model stops, and the code that reads it is the code that opened it. This
+// is the other way round. The app cannot open the event: the browser hands
+// it over when it chooses, or never. It is not closed but spent, by one
+// use. And the code that uses it is a Command, which runs apart from the
+// Subscription that heard it. So the Subscription needs somewhere to put
+// the event where a Command can find it, and that is the service.
 //
-// A crash needs nothing done here, unlike the microphone: an event that is
-// never used holds nothing open.
+// A failure needs nothing done here: an event that is never used holds
+// nothing open.
 
 // What the service can do. Three plain functions, all synchronous: the
 // first is called from inside the browser's dispatch of the event, where
@@ -321,12 +333,12 @@ const makeInstallPromptStore = (): InstallPromptStore => {
 
 // The recipe for the service: a Layer. `Layer.sync(key, make)` says "to
 // provide `InstallPrompts`, call `make`", and calls it once, when the
-// Layer is built. src/entry.ts passes this to `Runtime.makeApplication`
-// as its `resources` option, and the runtime builds it once and provides
-// the same store to every Command and Subscription for as long as the app
-// runs. A test provides it to the one Effect it runs, and so starts with
-// an empty store every time.
-/** Provides an empty `InstallPrompts` store. The app's one resource. */
+// Layer is built. The root component is given it with `Component.provide`
+// (LAYER in src/main.ts), and the runtime builds it when the root mounts
+// and provides the same store to the root's Commands and Subscriptions
+// for as long as the root is mounted. A test provides it to the one Effect
+// it runs, and so starts with an empty store every time.
+/** Provides an empty `InstallPrompts` store. */
 export const installPromptsLayer: Layer.Layer<InstallPrompts> = Layer.sync(
   InstallPrompts,
   makeInstallPromptStore,
@@ -403,9 +415,9 @@ const outcomeOf = (outcome: string): InstallOutcome =>
 //
 //   1. The held event is taken out of the store, which then holds none
 //      (`take`). A second run of this Effect must not find a spent event.
-//   2. With no event, there is nothing to show. That happens in
-//      development, when a reload restores a Model that says `Promptable`
-//      into a page whose event went with the old page.
+//   2. With no event, there is nothing to show, and the answer is
+//      `Unavailable`. The Model says `Promptable` only after an event was
+//      held, so this is not expected. The branch keeps the Effect total.
 //   3. `prompt()` is called, and then `userChoice` is awaited. `prompt()`
 //      returns a Promise too, which in Chrome 76 and later resolves with
 //      the same answer. `userChoice` is read because it has been there
@@ -437,24 +449,85 @@ export const showInstallPrompt: Effect.Effect<
   })
 })
 
-// THE EVENTS
+// THE BROWSER'S TWO EVENTS, AS STREAMS
 
-// The window, as the source of the two events.
+// A Subscription is a keyed Stream that the runtime runs while the
+// component lists it, sending each element to `update` as a Message. Effect
+// UI has a ready-made one for the window, `HtmlSubscription.onWindow`, but
+// it knows a fixed set of events (focus, blur, scroll, resize) and hands a
+// handler a plain payload, never the event. The install event has to be
+// kept whole, so these two Streams are written by hand, as a Subscription's
+// source: the root component (src/main.ts) lists them in `subscriptions`.
+
+// The two events. Neither is in TypeScript's own list of window events.
+type InstallEventName = 'beforeinstallprompt' | 'appinstalled'
+
+// A Stream with one element for each time the window fires an event, after
+// `onEvent` has been called with it.
 //
-// Foldkit's event helpers (`Dom.streamFromEvent` and its relatives) check
-// the event's name against the events the target is known to fire, and
-// give the listener the right type of event. TypeScript's types for
-// `window` do not list `beforeinstallprompt`, so `window` alone would be
-// refused. `Dom.TypedEventTarget` is Foldkit's way to say what a target
-// fires: any event target can be given the annotation, and the names and
-// types in it are then what the helpers go by.
+// `Stream.callback` builds a Stream from an API that calls back. It hands
+// the function a queue, and whatever is offered to the queue becomes an
+// element of the Stream. The function returns an Effect that sets the
+// source up, and it runs in the Stream's Scope.
 //
-// It is a function and not a constant so that `window` is read when the
-// Subscription starts, in the browser. src/main.ts is also loaded by the
-// build, in Node, where the name does not exist. The helpers accept a
-// function for exactly this.
-/** The window, typed with the two install events. */
-export const installEvents = (): Dom.TypedEventTarget<{
-  beforeinstallprompt: InstallPromptEvent
-  appinstalled: Event
-}> => window
+// `Effect.acquireRelease` is what makes the listener safe: the first
+// Effect adds it, and the second, which removes it, is registered with
+// that Scope. The runtime closes a Subscription's Scope when the
+// Subscription leaves the list or the component unmounts, so the listener
+// never outlives the root.
+//
+// `onEvent` is called inside the browser's own dispatch of the event, which
+// is the only moment `preventDefault()` on it has any effect. That is why
+// the event is handled in the listener and not later, by whatever reads the
+// Stream. `Queue.offerUnsafe` is the synchronous way to offer, for code
+// that is not an Effect. The element is `undefined`: the Stream says that
+// the event happened, and the event itself goes to `onEvent`.
+const windowEvents = (
+  type: InstallEventName,
+  onEvent: (event: Event) => void,
+): Stream.Stream<void> =>
+  Stream.callback<void>(queue =>
+    Effect.acquireRelease(
+      Effect.sync(() => {
+        const listener = (event: Event) => {
+          onEvent(event)
+          Queue.offerUnsafe(queue, undefined)
+        }
+        window.addEventListener(type, listener)
+        return listener
+      }),
+      listener => Effect.sync(() => window.removeEventListener(type, listener)),
+    ),
+  )
+
+// Whether an event is the install event, told by the two members it must
+// have. `event is InstallPromptEvent` makes the function a type guard:
+// after a `true`, the compiler knows the event's type, with no cast.
+const isInstallPromptEvent = (event: Event): event is InstallPromptEvent =>
+  'prompt' in event && 'userChoice' in event
+
+// `Stream.unwrap` turns an Effect that gives a Stream into a Stream. The
+// Effect here asks for the store first, so the listener can put the event
+// in it, and that is what puts `InstallPrompts` in the Stream's type.
+/**
+ * One element each time the browser offers its install prompt. The event is
+ * cancelled (so Chrome shows no banner of its own) and held in the service.
+ */
+export const installPromptOffers: Stream.Stream<void, never, InstallPrompts> =
+  Stream.unwrap(
+    Effect.gen(function* () {
+      const prompts = yield* InstallPrompts
+      return windowEvents('beforeinstallprompt', event => {
+        event.preventDefault()
+        if (isInstallPromptEvent(event)) {
+          prompts.hold(event)
+        }
+      })
+    }),
+  )
+
+/** One element when the browser reports that the app was installed. */
+export const installations: Stream.Stream<void> = windowEvents(
+  'appinstalled',
+  () => {},
+)

@@ -1,7 +1,7 @@
 // page/privacy.ts: the Privacy page, at `/privacy`.
 //
 // What this file is. One page of the app: what the site does with data, in
-// plain words. The first row of the footer links to it (src/footer.ts).
+// plain words. The footer on every page links to it (src/footer.ts).
 // Like the other text pages it is static: content as data, then a view
 // that lays it out.
 //
@@ -21,12 +21,11 @@
 // can hold the measurements of several pages, so the sentence about
 // following a visit is given as Vercel's account, not as ours.
 import { Array } from 'effect'
-import { type Html, type HtmlBuilder } from 'foldkit/html'
+import { type Html } from 'effect/ui/html'
 
-import { type Message } from '../main'
-import { tunerRouter } from '../route'
+import { AppRoute } from '../route'
 import { GITHUB_URL } from '../site'
-import { pageHeadingAttributes, textLink } from './link'
+import { pageHeading, textLink } from './link'
 
 // A part of a paragraph: plain text, or a link. A paragraph is a list of
 // these, which is how a link sits inside a sentence while the content
@@ -63,6 +62,17 @@ const SECTIONS: ReadonlyArray<Section> = [
       // "Offline"), this paragraph goes.
       [
         'The site’s own pages and files are kept on your device too, so that the tuner opens without a connection. They are the same for every visitor and hold nothing about you. Clearing this site’s data in your browser removes them, and your saved tuning with them.',
+      ],
+      // Since 0.18.0: Effect UI's Router scrolls a new page to its top and
+      // puts a page reached by Back or Forward where it was left. To do the
+      // second after a reload too, it keeps each page's scroll position in
+      // the tab's session storage, under the key `effect/ui/scroll`: a
+      // random key and two numbers for each of the last 50 pages. A browser
+      // empties session storage when the tab is closed. If the Router's
+      // scrolling is ever switched off (`scroll: false` in src/entry.ts),
+      // this paragraph goes.
+      [
+        'So that Back returns you to the place you left, your browser also remembers how far down each page you had scrolled. It forgets when you close the tab.',
       ],
     ],
   },
@@ -133,47 +143,37 @@ const SECTIONS: ReadonlyArray<Section> = [
 
 // VIEW
 
-// One part of a paragraph. A string is returned as it is and becomes a text
-// node. A link becomes an `<a>`. The return type says a child may be
-// either.
-const partView = (part: Part, h: HtmlBuilder<Message>): Html | string =>
-  typeof part === 'string' ? part : textLink(part.url, part.label, h)
+// One part of a paragraph. A string is returned as it is and becomes text.
+// A link becomes an `<a>`. A child may be either.
+const partView = <M>(h: Html.H<M>, part: Part) =>
+  typeof part === 'string' ? part : textLink(h, part.url, part.label)
 
-const sectionView = (section: Section, h: HtmlBuilder<Message>): Html =>
-  h.section(
-    [h.Class('mt-8')],
-    [
-      h.h2([h.Class('font-semibold text-slate-50')], [section.title]),
-      ...Array.map(section.paragraphs, parts =>
-        h.p(
-          [h.Class('mt-3 leading-relaxed text-slate-200')],
-          Array.map(parts, part => partView(part, h)),
-        ),
-      ),
-    ],
+// One section: its title, then its paragraphs, each a run of parts.
+const sectionView = <M>(h: Html.H<M>, section: Section) =>
+  h.section.class('mt-8').children(
+    h.h2.class('font-semibold text-slate-50').children(section.title),
+    Array.map(section.paragraphs, parts =>
+      h.p
+        .class('mt-3 leading-relaxed text-slate-200')
+        .children(Array.map(parts, part => partView(h, part))),
+    ),
   )
 
-/** The Privacy page. */
-export const view = (h: HtmlBuilder<Message>): Html =>
-  h.div(
-    [h.Class('max-w-prose')],
-    [
-      // The heading that names this page: focus moves here when the page
-      // appears (src/page/link.ts, `pageHeadingAttributes`).
-      h.h1(
-        [
-          ...pageHeadingAttributes(h),
-          h.Class('mt-8 font-semibold text-slate-50 outline-none'),
-        ],
-        ['Privacy'],
+// The page: the heading that names it (`pageHeading`, src/page/link.ts,
+// where focus moves when the page appears), an opening paragraph, the
+// sections, and a link back to the tuner.
+export const view = <M>(h: Html.H<M>) =>
+  h.div.class('max-w-prose').children(
+    pageHeading(h, 'privacy')
+      .class('mt-8 font-semibold text-slate-50 outline-none')
+      .children('Privacy'),
+    h.p
+      .class('mt-3 leading-relaxed text-slate-200')
+      .children(
+        'OK Tuner is ad-free and open source, and it is built to know as little about you as it can. This page says what it does with data.',
       ),
-      h.p(
-        [h.Class('mt-3 leading-relaxed text-slate-200')],
-        [
-          'OK Tuner is ad-free and open source, and it is built to know as little about you as it can. This page says what it does with data.',
-        ],
-      ),
-      ...Array.map(SECTIONS, section => sectionView(section, h)),
-      h.p([h.Class('mt-8')], [textLink(tunerRouter(), 'Back to the Tuner', h)]),
-    ],
+    Array.map(SECTIONS, section => sectionView(h, section)),
+    h.p
+      .class('mt-8')
+      .children(textLink(h, AppRoute.Tuner.href(), 'Back to the Tuner')),
   )

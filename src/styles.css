@@ -3,9 +3,9 @@
  *
  * Where this file sits. `src/entry.ts` imports it, and the `@tailwindcss/vite`
  * plugin (see `vite.config.ts`) compiles it. There is no `tailwind.config.js`:
- * in Tailwind 4 the configuration is written in CSS, and this is it. Foldkit
- * plays no part here. The classes themselves are written in `src/view.ts`, as
- * the strings given to `h.Class(...)`.
+ * in Tailwind 4 the configuration is written in CSS, and this is it. Effect
+ * UI plays no part here. The classes themselves are written in the views,
+ * most of them in `src/view.ts`, as the strings given to `.class(...)`.
  */
 
 /*
@@ -105,7 +105,7 @@
  * scrolls only in a window too short to hold it above or below its button.
  *
  * `@utility` is how Tailwind 4 takes a class of our own: the name works in
- * `h.Class(...)` like any other, and the rule is written to the built
+ * `.class(...)` like any other, and the rule is written to the built
  * stylesheet only if some file uses it.
  *
  * How it works. The list is given four background pictures and no script.

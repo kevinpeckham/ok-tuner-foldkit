@@ -2,10 +2,12 @@
 //
 // Exercises `src/microphone.ts`: sorting whatever went wrong into a kind of
 // failure, the sentence shown for each kind, and the two Effects that open
-// and close the microphone. In the app those two Effects are the `acquire`
-// and `release` of a Foldkit managed resource, and the runtime runs them. A
-// Story never reaches them, and a Scene stands in for them with its
-// `ManagedResource` steps, so this is the file that runs them.
+// and close the microphone. In the app those two Effects are the two halves
+// of the `Microphone` service's `open`, which holds the microphone for as
+// long as a Scope is open; the tuner's Subscription is that Scope. A Story
+// never reaches them, a Scene only notes that the Subscription is wanted,
+// and a Play swaps the whole service for a fake, so this is the file that
+// runs them.
 //
 // These are plain Vitest tests. No microphone is involved: the tests replace
 // `navigator` and `AudioContext` with small fakes (`vi.stubGlobal`) that
@@ -14,30 +16,27 @@
 // file played as the microphone (FINDINGS.md, "Checking the real page in
 // headless Chrome, with and without a microphone").
 
-import { Cause, Effect, Exit, Option } from 'effect'
+import { Cause, Effect, Exit, Fiber, Option, Scope } from 'effect'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 
 import {
+  Microphone,
   MicrophoneError,
   MicrophoneFailure,
   REFUSED,
   UNSUPPORTED,
   acquireMicrophone,
-  closeOpenMicrophones,
   failureSentence,
   hasEnded,
   microphoneFailure,
   releaseMicrophone,
 } from './microphone'
 
-// Take the fakes away after each test, and forget the streams the test
-// opened. `src/microphone.ts` remembers every stream it has open, in the
-// module and not in a Model, so what one test leaves open the next would
-// find (see 'closeOpenMicrophones' below). Several tests here acquire a
-// microphone and never release it.
+// Take the fakes away after each test. Nothing else is left behind:
+// `src/microphone.ts` keeps no note of what is open, and a test that
+// acquires a fake microphone and never releases it leaves only garbage.
 afterEach(() => {
   vi.unstubAllGlobals()
-  closeOpenMicrophones()
 })
 
 // Effect idioms used below. `Effect.runPromise(effect)` runs an Effect and
@@ -62,9 +61,9 @@ const failureOf = (
 const named = (name: string, text: string): Error =>
   Object.assign(new Error(text), { name })
 
-// The classifier. Foldkit hands a managed resource's `onAcquireError`
-// whatever was thrown, typed `unknown`, so this function must cope with
-// anything. It reads a browser's error by its `name` and `message`
+// The classifier. A browser may throw anything when the microphone is
+// asked for, and what is caught is typed `unknown`, so this function must
+// cope with anything. It reads a browser's error by its `name` and `message`
 // properties, which is why an error-like object that is not an `Error` is
 // classified too (FINDINGS.md, "The Effect lint refuses `unknown` in an
 // error channel").
@@ -123,7 +122,7 @@ describe('microphoneFailure', () => {
 
 // What the person is told, for each kind of failure. The view puts this
 // sentence in the alert. The wording of the two fixed sentences is pinned
-// here, so `scene.test.ts` can compare against the constant.
+// here, so `tuner.scene.test.ts` can compare against the constant.
 // Two failures that are nobody's bug get kinds of their own, so the app can
 // say something plain and need not report them: no microphone at all, and a
 // microphone the browser could not start, which usually means another
@@ -493,9 +492,9 @@ describe('releaseMicrophone', () => {
   })
 
   // `close()` returns a Promise too, and a browser rejects it for a context
-  // that is already closed. The release must end all the same: Foldkit asks
-  // for a `release` that cannot fail, and nothing useful could be done about
-  // it (`Effect.ignore` in `closeContext`). `runPromise` would reject if the
+  // that is already closed. The release must end all the same: the
+  // release of a Scope's resource cannot fail, and nothing useful could be
+  // done about it (`Effect.ignore` in `closeContext`). `runPromise` would reject if the
   // Effect failed, so the `await` is the assertion that it did not. The
   // track was stopped first, so the microphone is off either way.
   test('a context that will not close does not fail the release', async () => {
@@ -528,76 +527,92 @@ describe('releaseMicrophone', () => {
   })
 })
 
-// What the crash hook calls. When the app crashes, Foldkit stops handling
-// Messages and releases nothing: the managed resource's `release` runs only
-// when the Model stops asking for the microphone, and the Model never
-// changes again. So `src/microphone.ts` keeps its own note of the streams
-// it has open, and `closeOpenMicrophones` stops them (FINDINGS.md, "A crash
-// releases nothing, so the app closes the microphone itself").
+// THE SERVICE
 //
-// The fakes are the ones used above. `openWith(stop)` really acquires a
-// microphone whose one track records being stopped.
-describe('closeOpenMicrophones', () => {
-  const openWith = (stop: () => void) =>
-    Effect.runPromise(
-      Effect.sync(() => {
-        vi.stubGlobal('navigator', {
-          mediaDevices: {
-            getUserMedia: () =>
-              Promise.resolve({ getTracks: () => [{ stop }] }),
-          },
-        })
-        vi.stubGlobal(
-          'AudioContext',
-          class {
-            state = 'running'
-            close = () => Promise.resolve()
-            createAnalyser = () => ({})
-            createMediaStreamSource = () => ({ connect: vi.fn() })
-          },
-        )
-      }).pipe(Effect.andThen(acquireMicrophone)),
+// `Microphone` is what the tuner asks for, and `Microphone.layer` is the
+// real one. Its `open` is a SCOPED Effect: it acquires the microphone and
+// registers the release with whatever Scope it runs in. A Scope is Effect's
+// record of what must be undone; closing it runs every release registered
+// with it, whether the work ended, failed or was interrupted.
+//
+// That is the whole of how the microphone is switched off. The tuner's
+// Subscription runs `open` in its own Scope. When the Model stops asking
+// for the Subscription, when the tuner's page is left, when a reading
+// throws, or when the whole app fails, the runtime closes that Scope. So
+// the app keeps no list of open streams and has no function to close them
+// all: there is nothing a crash could leave open.
+describe('Microphone.layer', () => {
+  const stubAudio = () => {
+    const stop = vi.fn()
+    const close = vi.fn(() => Promise.resolve())
+    vi.stubGlobal('navigator', {
+      mediaDevices: {
+        getUserMedia: () =>
+          Promise.resolve({
+            getTracks: () => [{ stop, readyState: 'live' }],
+          }),
+      },
+    })
+    vi.stubGlobal(
+      'AudioContext',
+      class {
+        state = 'running'
+        sampleRate = 48000
+        close = close
+        createAnalyser = () => ({ getFloatTimeDomainData: () => {} })
+        createMediaStreamSource = () => ({ connect: () => {} })
+      },
     )
+    return { stop, close }
+  }
 
-  test('stops the tracks of a microphone that is open', async () => {
-    const stop = vi.fn()
-    await openWith(stop)
-
-    closeOpenMicrophones()
-
-    expect(stop).toHaveBeenCalledTimes(1)
+  test('open holds the microphone for as long as its Scope, and closing the Scope stops it', async () => {
+    const { stop, close } = stubAudio()
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const scope = yield* Scope.make()
+        const microphone = yield* Microphone
+        const open = yield* Scope.provide(microphone.open, scope)
+        expect(open.hasEnded()).toBe(false)
+        expect(open.read().level).toBe(0)
+        expect(stop).not.toHaveBeenCalled()
+        yield* Scope.close(scope, Exit.void)
+        expect(stop).toHaveBeenCalledTimes(1)
+        expect(close).toHaveBeenCalledTimes(1)
+      }).pipe(Effect.provide(Microphone.layer)),
+    )
   })
 
-  // Every one of them, not only the last: the set can hold more than one
-  // stream, for the moment between a second opening and the first closing.
-  test('stops every microphone that is open', async () => {
-    const stopFirst = vi.fn()
-    const stopSecond = vi.fn()
-    await openWith(stopFirst)
-    await openWith(stopSecond)
+  // Two tuners are never on the page at once, but for a moment two Scopes
+  // can be: the one being closed and the one just opened. Each stops its
+  // own microphone and leaves the other's running.
+  test('closing one Scope stops its own microphone and no other', async () => {
+    const first = stubAudio()
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const microphone = yield* Microphone
+        const firstScope = yield* Scope.make()
+        yield* Scope.provide(microphone.open, firstScope)
+        const second = stubAudio()
+        const secondScope = yield* Scope.make()
+        yield* Scope.provide(microphone.open, secondScope)
 
-    closeOpenMicrophones()
+        yield* Scope.close(firstScope, Exit.void)
+        expect(first.stop).toHaveBeenCalledTimes(1)
+        expect(second.stop).not.toHaveBeenCalled()
 
-    expect(stopFirst).toHaveBeenCalledTimes(1)
-    expect(stopSecond).toHaveBeenCalledTimes(1)
+        yield* Scope.close(secondScope, Exit.void)
+        expect(first.stop).toHaveBeenCalledTimes(1)
+        expect(second.stop).toHaveBeenCalledTimes(1)
+      }).pipe(Effect.provide(Microphone.layer)),
+    )
   })
 
-  // A released microphone is forgotten: its tracks were stopped once, by
-  // the release, and are not stopped again.
-  test('leaves alone a microphone that was already released', async () => {
-    const stop = vi.fn()
-    const handle = await openWith(stop)
-    await Effect.runPromise(releaseMicrophone(handle))
-    expect(stop).toHaveBeenCalledTimes(1)
-
-    closeOpenMicrophones()
-
-    expect(stop).toHaveBeenCalledTimes(1)
-  })
-
-  // The same for a start that failed after the stream opened: the failure
-  // path stopped the tracks and forgot the stream.
-  test('leaves alone a stream that a failed start already stopped', async () => {
+  // A start can fail half way: the browser gave the stream and then the
+  // audio could not be set up. The start stops the stream itself, at once.
+  // Nothing was acquired, so nothing is registered with the Scope, and
+  // closing it does not stop the track a second time.
+  test('a start that failed half way has stopped its stream, and closing the Scope stops nothing again', async () => {
     const stop = vi.fn()
     vi.stubGlobal('navigator', {
       mediaDevices: {
@@ -612,26 +627,115 @@ describe('closeOpenMicrophones', () => {
         }
       },
     )
-    await Effect.runPromiseExit(acquireMicrophone)
-    expect(stop).toHaveBeenCalledTimes(1)
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const microphone = yield* Microphone
+        const scope = yield* Scope.make()
+        const exit = yield* Effect.exit(Scope.provide(microphone.open, scope))
+        expect(Exit.isFailure(exit)).toBe(true)
+        expect(stop).toHaveBeenCalledTimes(1)
 
-    closeOpenMicrophones()
-
-    expect(stop).toHaveBeenCalledTimes(1)
+        yield* Scope.close(scope, Exit.void)
+        expect(stop).toHaveBeenCalledTimes(1)
+      }).pipe(Effect.provide(Microphone.layer)),
+    )
   })
 
-  // Called twice, the second call finds nothing: a stream is stopped once.
-  test('forgets what it has closed', async () => {
+  // The browser has handed over the stream, and the audio context it gave
+  // is suspended and never wakes: `resume()` returns a Promise that neither
+  // resolves nor rejects. The start is then stuck half way, with the
+  // microphone open. Leaving the tuner's page must still close it.
+  //
+  // What makes that a thing to test: `Effect.acquireRelease` runs its first
+  // half uninterruptibly, so that an interrupt cannot land between getting
+  // a resource and registering how to release it. An interrupt is how the
+  // runtime stops a Subscription. With the whole start uninterruptible, the
+  // interrupt would wait for a Promise that never settles, and the stream
+  // would stay open until the tab was closed. So the one step that can
+  // wait for ever is marked `Effect.interruptible` (`resumeIfSuspended`),
+  // and the steps around it already shut what they opened on any failure,
+  // an interrupt included.
+  //
+  // `Effect.forkChild` starts the open as a Fiber of its own, so that the
+  // test can go on while it waits. `Fiber.interrupt` asks it to stop and
+  // waits until it has. The `timeoutOption` round it is for the failing
+  // case: without it the test would hang instead of failing.
+  test('a context that never wakes does not keep the microphone: an interrupt stops the stream and closes the context', async () => {
     const stop = vi.fn()
-    await openWith(stop)
+    const close = vi.fn(() => Promise.resolve())
+    const resume = vi.fn(() => new Promise<void>(() => {}))
+    vi.stubGlobal('navigator', {
+      mediaDevices: {
+        getUserMedia: () => Promise.resolve({ getTracks: () => [{ stop }] }),
+      },
+    })
+    vi.stubGlobal(
+      'AudioContext',
+      class {
+        state = 'suspended'
+        resume = resume
+        close = close
+      },
+    )
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const microphone = yield* Microphone
+        const scope = yield* Scope.make()
+        const fiber = yield* Effect.forkChild(
+          Scope.provide(microphone.open, scope),
+        )
+        // Long enough for the stream to arrive and `resume` to be called.
+        yield* Effect.sleep('20 millis')
+        expect(resume).toHaveBeenCalledTimes(1)
+        expect(stop).not.toHaveBeenCalled()
 
-    closeOpenMicrophones()
-    closeOpenMicrophones()
+        const stopped = yield* Effect.timeoutOption(
+          Fiber.interrupt(fiber),
+          '500 millis',
+        )
+        expect(Option.isSome(stopped)).toBe(true)
+        expect(stop).toHaveBeenCalledTimes(1)
+        expect(close).toHaveBeenCalledTimes(1)
 
-    expect(stop).toHaveBeenCalledTimes(1)
+        // Nothing was acquired, so the Scope has nothing more to release.
+        yield* Scope.close(scope, Exit.void)
+        expect(stop).toHaveBeenCalledTimes(1)
+        expect(close).toHaveBeenCalledTimes(1)
+      }).pipe(Effect.provide(Microphone.layer)),
+    )
   })
 
-  test('does nothing, and does not throw, when nothing is open', () => {
-    expect(() => closeOpenMicrophones()).not.toThrow()
+  // A Scope closes once. Closing it again finds nothing to release.
+  test('a Scope closed twice stops the microphone once', async () => {
+    const { stop, close } = stubAudio()
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const microphone = yield* Microphone
+        const scope = yield* Scope.make()
+        yield* Scope.provide(microphone.open, scope)
+        yield* Scope.close(scope, Exit.void)
+        yield* Scope.close(scope, Exit.void)
+        expect(stop).toHaveBeenCalledTimes(1)
+        expect(close).toHaveBeenCalledTimes(1)
+      }).pipe(Effect.provide(Microphone.layer)),
+    )
+  })
+
+  test('a refused microphone fails the open with its kind, and holds nothing', async () => {
+    vi.stubGlobal('navigator', {
+      mediaDevices: {
+        getUserMedia: () =>
+          Promise.reject(
+            Object.assign(new Error('denied'), { name: 'NotAllowedError' }),
+          ),
+      },
+    })
+    const exit = await Effect.runPromiseExit(
+      Effect.gen(function* () {
+        const microphone = yield* Microphone
+        return yield* microphone.open
+      }).pipe(Effect.scoped, Effect.provide(Microphone.layer)),
+    )
+    expect(failureOf(exit)).toEqual(Option.some(MicrophoneFailure.Refused()))
   })
 })

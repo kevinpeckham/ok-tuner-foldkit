@@ -2,7 +2,7 @@
 //
 // The last command of `bun run lint` reads this file:
 // `oxlint --config .oxlintrc.effect.json --deny-warnings src`. The first
-// pass (`.oxlintrc.json`) holds the general rules and Foldkit's.
+// pass (`.oxlintrc.json`) holds the general rules.
 //
 // These rules come from `@effect/tsgo`, the Effect team's tooling for
 // TypeScript. They are type-aware: they read the types of the code, not
@@ -15,8 +15,9 @@
 // `unknown` in an error channel": it is why `src/microphone.ts` has a typed
 // `MicrophoneError`.
 //
-// The file is Foldkit's starter template, unchanged: the one of the same
-// name in `repos/foldkit/packages/create-foldkit-app/templates/base/`.
+// The file began as the one of the same name in Foldkit's starter template,
+// which is where the sixteen added rules come from. The two rules switched
+// off were added for Effect UI.
 {
   // Lets an editor complete and check the keys of this file.
   "$schema": "./node_modules/@effect/tsgo/oxlint-schema.json",
@@ -28,8 +29,13 @@
   "categories": {
     "correctness": "off"
   },
-  // Rules set on top of the preset: sixteen more at "warn", and one that the
-  // preset switches on (`unstable-api-usage`) switched off.
+  // Rules set on top of the preset: sixteen more at "warn", and two that the
+  // preset switches on switched off. Those two warn at every use of an API
+  // that Effect marks `@stability unstable` or `@stability experimental`.
+  // Since effect 4.2.1 every module of Effect UI (`effect/ui`) carries the
+  // second marking, and this whole app is written on it, so the rule would
+  // flag nearly every line. The risk it names is real and is taken on
+  // purpose: see FINDINGS.md, "Effect UI is experimental".
   "rules": {
     "effecttsgo/catch-unfailable-effect": "warn",
     "effecttsgo/effect-fn-iife": "warn",
@@ -47,6 +53,7 @@
     "effecttsgo/scope-in-layer-effect": "warn",
     "effecttsgo/try-catch-in-effect-gen": "warn",
     "effecttsgo/unstable-api-usage": "off",
+    "effecttsgo/experimental-api-usage": "off",
     "effecttsgo/unknown-in-effect-catch": "warn"
   }
 }

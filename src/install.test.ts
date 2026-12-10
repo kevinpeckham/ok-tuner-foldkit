@@ -1,7 +1,7 @@
 // install.test.ts: the tests for src/install.ts, the part of the app that
 // knows about a phone's home screen.
 //
-// Three things are tested here, none of which needs Foldkit:
+// Three things are tested here, none of which needs a component:
 //
 //   1. `installOfferOf`, the rule that turns facts about a device into what
 //      the page may offer. It is a pure function, so each case is a set of
@@ -17,8 +17,9 @@
 // The two Effects need the service, and a test supplies it, as the runtime
 // does in the app. See `withStore` below.
 //
-// What `update` makes of all this is in src/story.test.ts, and the control
-// itself is in src/scene.test.ts.
+// What `update` makes of all this is in src/main.story.test.ts, the
+// control itself is in src/tuner.scene.test.ts, and the whole of it on a
+// device is in src/app.play.test.ts.
 import { Effect, Option } from 'effect'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 

@@ -8,11 +8,11 @@
 //   - how fast the pages load and respond, with Vercel Speed Insights
 //     (`startSpeedInsights`).
 //
-// It is plain code, not a Foldkit app's Model, Messages or Commands:
-// measuring is not part of what the app does, and nothing in the Model
-// depends on it. src/entry.ts calls the two start functions once each,
-// before the app starts. The one thing borrowed from the app is its router
-// (src/route.ts), to give a page's measurements the page's name.
+// It is plain code, not an Effect UI component's Model, Messages or
+// Commands: measuring is not part of what the app does, and nothing in a
+// Model depends on it. src/entry.ts calls the two start functions once
+// each, before the app starts. The one thing borrowed from the app is its
+// routes (src/route.ts), to give a page's measurements the page's name.
 //
 // What each start function does. It asks its package to add one script tag
 // to the page. Both scripts are served by Vercel from addresses on the site
@@ -61,25 +61,14 @@
 // (FINDINGS.md, "Vercel's analytics script ignores automated browsers" and
 // "What the Speed Insights script does, read from the script").
 
-// `Option` is Effect's "value that may be absent". `fromString` below
+// `Option` is Effect's "value that may be absent". `hrefToAppRoute` below
 // returns one.
 import { Option } from 'effect'
-// Turns a string into Foldkit's `Url`, the plain record the app's router
-// reads. The Foldkit runtime builds the same record from the address bar
-// before it calls `init` or sends `ChangedUrl`.
-import { fromString } from 'foldkit/url'
 
 import { inject } from '@vercel/analytics'
 import { injectSpeedInsights } from '@vercel/speed-insights'
 
-import {
-  AppRoute,
-  builtWithRouter,
-  howToRouter,
-  privacyRouter,
-  tunerRouter,
-  urlToAppRoute,
-} from './route'
+import { AppRoute, hrefToAppRoute } from './route'
 import { environmentOf } from './sentry'
 
 // WHERE
@@ -151,19 +140,19 @@ export const NOT_FOUND_ROUTE = '/[...not-found]'
 // `AppRoute.match` has to name every route. A page added to the app is a
 // compile error here until it has a line.
 //
-// `fromString` gives `Option.none()` for a string that is no address at
-// all. A browser's own address always is one, so that arm is only there to
+// `hrefToAppRoute` (src/route.ts) gives `Option.none()` for a string that
+// is no address at all. A browser's own address always is one, so that arm is only there to
 // keep the function total.
 /** The route a measurement taken at this address is filed under. */
 export const measuredRouteOf = (href: string): string =>
-  Option.match(fromString(href), {
+  Option.match(hrefToAppRoute(href), {
     onNone: () => NOT_FOUND_ROUTE,
-    onSome: url =>
-      AppRoute.match(urlToAppRoute(url), {
-        Tuner: () => tunerRouter(),
-        HowTo: () => howToRouter(),
-        BuiltWith: () => builtWithRouter(),
-        Privacy: () => privacyRouter(),
+    onSome: route =>
+      AppRoute.match(route, {
+        Tuner: () => AppRoute.Tuner.href(),
+        HowTo: () => AppRoute.HowTo.href(),
+        BuiltWith: () => AppRoute.BuiltWith.href(),
+        Privacy: () => AppRoute.Privacy.href(),
         NotFound: () => NOT_FOUND_ROUTE,
       }),
   })
@@ -182,9 +171,9 @@ export const measuredRouteOf = (href: string): string =>
 // The change is heard from the browser, not from the app.
 // `window.navigation` is the browser's Navigation API, and its
 // `currententrychange` event fires whenever the address changes, whoever
-// changed it: the Foldkit runtime following a link, or the back button. It
-// is the event the script itself listens to. A Foldkit app would normally
-// do this with a Command returned from `update` on `ChangedUrl`. That was
+// changed it: the Router following a link, or the back button. It is the
+// event the script itself listens to. An Effect UI app would normally do
+// this with a Command issued by `update` on `ChangedRoute`. That was
 // decided against for the same reason the visit counts are not a Command:
 // measuring is not part of the app (FINDINGS.md, "Page speed is measured,
 // on the live site only").

@@ -4,8 +4,8 @@
 // never writes JavaScript. Vite turns the source into JavaScript for the
 // browser, and Vitest does the same for the tests.
 //
-// The file is Foldkit's starter template, unchanged: the one of the same
-// name in `repos/foldkit/packages/create-foldkit-app/templates/base/`.
+// The file began as Foldkit's starter template, and Effect UI needed no
+// change to it.
 // TypeScript reads this file as JSON with comments.
 {
   "compilerOptions": {
@@ -20,7 +20,7 @@
     "lib": ["ES2022", "DOM"],
     // Resolve imports the way a bundler such as Vite does: relative imports
     // without a file extension (`./pitch`), and the entry points a package
-    // declares (`foldkit/schema`, `effect/persistence`).
+    // declares (`effect/ui/html`, `effect/persistence`).
     "moduleResolution": "bundler",
     // Lets a `.json` file be imported, with the shape of its contents as its
     // type. `src/site.ts` reads the version from package.json this way.

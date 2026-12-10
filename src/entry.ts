@@ -1,72 +1,85 @@
+// entry.ts: the one file that starts something.
+//
+// Every page the build writes loads this module and no other (the script's
+// tag is in `index.html`, and the build points it at the built file).
+// Everything else under src is definitions. src/main.ts declares the root
+// component, src/tuner.ts the tuner's logic and src/view.ts its view, but
+// none of them runs anything. This file gives the root component to Effect
+// UI's runtime, with the services that depend on where the app runs, and
+// starts it.
+//
+// Keeping the start here is an Effect UI convention (EFFECT-UI.md, "Entry
+// modules"): an entry module defines no components and provides platform
+// Layers only. Here those are the browser's Router, the store for the
+// preferences, the microphone and the log that reports crashes. What
+// belongs to one component is provided by that component, with
+// `Component.provide` (see LAYER in src/main.ts). Tests import the
+// components freely. They never import this file, so they never start an
+// app, and never start Sentry by accident.
+//
+// The runtime is the part of Effect UI that does things. Once started it
+// owns the loop: it draws each component from its Model with its view, turns
+// events in the page into Messages, calls `update` with each one, runs the
+// Commands that `update` issues, and starts and stops the Subscriptions,
+// the microphone among them. The app's own code is only ever called by it.
+//
+// How an app is started. There is no `run` function. `BrowserHost.mount`
+// and `HtmlHydrate.hydrate` each return a Layer, and the component tree is
+// mounted for as long as that Layer is built. A Layer is Effect's recipe
+// for building something that may need other things and may have to be
+// closed. So the app's needs are given to it the way any Layer's are, with
+// `Layer.provide`, and `Layer.launch` at the foot of the file builds the
+// whole and never lets go.
+//
+// Reading order: this file first, then src/main.ts, src/tuner.ts and
+// src/view.ts. src/instrument.ts explains the first import.
+
 // NOTE: this import must stay first. Imports are evaluated in order, and
 // Sentry has to be listening before the rest of the app loads.
 import './instrument'
-import { Runtime } from 'foldkit'
+import { Effect, Layer, Option } from 'effect'
+import { MessageLog, Router } from 'effect/ui'
+import {
+  BrowserHost,
+  BrowserRouter,
+  type Html,
+  HtmlHydrate,
+} from 'effect/ui/html'
 
 import { startAnalytics, startSpeedInsights } from './analytics'
 // The crash screen. Its file exports a function called `view`, like a page,
 // so it is imported as a namespace: `Crash.view`.
 import * as Crash from './crash'
-// The recipe for the one service the app's Commands share: the place the
-// browser's install event is kept. See `resources` below.
-import { installPromptsLayer } from './install'
-import {
-  Message,
-  Model,
-  init,
-  managedResources,
-  subscriptions,
-  update,
-} from './main'
-// What a crash has to close, since a crashed runtime releases nothing.
-import { closeOpenMicrophones } from './microphone'
+import { App } from './main'
 // Registers the service worker that lets the site open with no
 // connection. Called last, at the foot of this file.
 import { startOffline } from './offline'
+import { BrowserPlatform } from './platform'
+import { AppRoute, addressTheRouterKeeps } from './route'
 import { reportCrash } from './sentry'
-import { view } from './view'
 // The stylesheet. Vite sees this import in a build, compiles the file with
-// the Tailwind plugin, writes it to a hashed file, and gives its address to
-// the document (src/entry.server.ts). In a build nothing is imported into
-// the script: the line is here only so that the build finds the
-// stylesheet. In development Vite does load it through the script, so the
-// page the dev server draws is unstyled until the script has run. The file
-// itself explains the theme.
+// the Tailwind plugin, writes it to a hashed file, and adds a link to it to
+// every page. In a build nothing is imported into the script: the line is
+// here only so that the build finds the stylesheet. In development Vite
+// does load it through the script, so the page the dev server draws is
+// unstyled until the script has run. The file itself explains the theme.
 import './styles.css'
 
-// entry.ts: the one file that starts something.
-//
-// Every page the build writes loads this module and no other (the build
-// adds the script tag: src/entry.server.ts). Everything else under src is
-// definitions. src/main.ts declares the Model, the Messages, `update` and the
-// rest, and src/view.ts declares the view, but neither of them runs anything.
-// This file gathers those definitions into one configuration, hands it to the
-// Foldkit runtime and starts it.
-//
-// Keeping the start here and out of main.ts is a Foldkit convention
-// (FOLDKIT.md, "File Organization"). Tests import main.ts and view.ts freely.
-// They never import this file, so they never boot an app, and never start
-// Sentry by accident.
-//
-// The runtime is the part of Foldkit that does things. Once started it owns
-// the loop: it renders the Model with `view`, turns events in the page into
-// Messages, calls `update` with each one, runs the Commands that `update`
-// returns, opens and closes the microphone, and starts and stops the
-// readings. The app's own code is only ever called by it.
-//
-// Reading order: this file first, then src/main.ts, where the names
-// imported from it above are declared and explained, then src/view.ts.
-// src/instrument.ts explains the first import.
-
-// How many Messages the Foldkit DevTools keep in their history. The default
-// is 100, which at twenty readings a second is about five seconds. 500 is the
-// most Foldkit allows (it clamps the value to between 20 and 500) and holds
-// about twenty-five seconds (FINDINGS.md, "The microphone is a managed
-// resource and the readings a subscription").
-const DEVTOOLS_MAX_ENTRIES = 500
+// The address, before anything reads it. The Router rewrites an address
+// with a trailing slash, and drops its query string as it does. This makes
+// the same change first and keeps the query string and the fragment, so the
+// Router finds nothing to rewrite: see `addressTheRouterKeeps` in
+// src/route.ts. It comes before the visit counter starts, so the counter
+// and the Router read the same address. `replaceState` changes the address
+// bar and nothing else: no page load, no new entry for Back.
+Option.match(addressTheRouterKeeps(window.location), {
+  onNone: () => undefined,
+  onSome: address =>
+    window.history.replaceState(window.history.state, '', address),
+})
 
 // Starts counting visits and measuring page speed, before the app itself
-// starts. Both are plain code run once, not part of the Foldkit app: each
+// starts. Both are plain code run once, not part of the Effect UI app: each
 // function in src/analytics.ts adds one script tag on the live site and
 // does nothing anywhere else. The hostname is passed in so that "where" can
 // be tested without a browser's address. Neither call can throw, so
@@ -74,136 +87,149 @@ const DEVTOOLS_MAX_ENTRIES = 500
 startAnalytics(window.location.hostname)
 startSpeedInsights(window.location.hostname)
 
-// `Runtime.makeApplication` assembles the app from its parts and returns a
-// program. Nothing is rendered and nothing runs yet: `Runtime.hydrate` below
-// starts it.
-//
-// "Application" means the app owns the whole page. Its view returns a
-// Document (the body, and things such as the page's title), and the runtime
-// keeps the real page in step with it. Foldkit's other constructor,
-// `Runtime.makeElement`, is for an app that lives inside a page it does not
-// own.
-//
-const application = Runtime.makeApplication({
-  // The Schema of the Model. The runtime uses it in development, to save the
-  // Model before a reload and to restore it afterwards.
-  Model,
-  // Builds the first Model, from the address the page was opened at.
-  init,
-  // (Model, Message) -> the next Model and Commands. The runtime calls it
-  // for every Message, one at a time, and runs the Commands it returns.
-  update,
-  // Model -> the page. The runtime calls it after the Model has changed, at
-  // most once per animation frame, and patches the DOM to match the result.
-  view,
-  // The microphone. The runtime opens and closes it as the Model requires.
-  managedResources,
-  // The readings, and the browser's two install events. The runtime starts
-  // and stops each stream as the Model requires, and sends each Message it
-  // emits to `update`.
-  subscriptions,
-  // A resource is a service that lives as long as the app does: the
-  // runtime builds it once, from this Layer, and provides the same
-  // instance to every Command and Subscription that asks for it. This app
-  // has one, `InstallPrompts` (src/install.ts): the Subscription that
-  // hears the browser's install event puts the event there, and the
-  // Command that shows the prompt takes it out. It is how two pieces of
-  // code that never call each other share one live object, without that
-  // object being in the Model, where it cannot go, or in a module
-  // variable, where nothing would own it.
-  //
-  // The compiler holds this to the app's own types. `update` says its
-  // Commands may need `InstallPrompts` (`AppServices` in src/main.ts), so
-  // leaving this option out is a compile error on this call.
-  resources: installPromptsLayer,
-  // Routing: the app has more than one page (src/route.ts). The address bar
-  // is outside the app, so the runtime watches it, and these two functions
-  // say which Message to make of what it sees.
-  //   onUrlRequest  a link in the page was clicked. The runtime has stopped
-  //                 the browser from loading it. It leaves alone a click
-  //                 with a modifier key or another mouse button, a link
-  //                 that opens in another tab, and a download link.
-  //   onUrlChange   the address changed: after the app asked for a new one,
-  //                 or because of the back or forward button.
-  // The presence of this option is also what lets `init` take the address
-  // as its argument (src/main.ts, INIT): the runtime passes it the address
-  // the page was opened at.
-  routing: {
-    onUrlRequest: request => Message.ClickedLink({ request }),
-    onUrlChange: url => Message.ChangedUrl({ url }),
-  },
-  // The element an app started with `Runtime.run` is rendered into. This
-  // app is not: the build drew it into the HTML, and marked its root, the
-  // outer <div>, for the runtime to find. So there is no element with this id,
-  // the call returns null, and Foldkit uses the root it found. The option
-  // is required all the same, and Foldkit's own prerendered example passes
-  // it this way.
-  container: document.getElementById('root'),
-  // What to do when the app crashes. Foldkit catches an error thrown in
-  // `update`, in the view, in a Command, in a subscription or in a managed
-  // resource's lifecycle. It stops the app and shows a crash screen, so the
-  // error never reaches `window.onerror` and Sentry's own handlers never see
-  // it. The runtime calls both functions with the same thing: the error, the
-  // Model as it was, and the Message being handled if there was one.
-  //   report  called first, before anything is drawn. It does two things,
-  //           joined by `Crash.reportThenClose` (src/crash.ts). First
-  //           `reportCrash` (src/sentry.ts) sends all three to Sentry
-  //           (FINDINGS.md, "Foldkit catches crashes itself, so Sentry's own
-  //           handlers never see them"). Then `closeOpenMicrophones`
-  //           (src/microphone.ts) stops the microphone if the tuner was
-  //           listening. The runtime will not: after a crash it handles no
-  //           more Messages, so the Model never stops asking for the
-  //           microphone and the managed resource is never released. The
-  //           closing runs even if the report throws.
-  //   view    called next, to draw the crash screen in place of the page.
-  //           Without it Foldkit draws its own, which shows the error and is
-  //           written for a developer. `Crash.view` (src/crash.ts) is for a
-  //           visitor: it says the tuner has stopped and offers a link that
-  //           loads the page again. If it were ever to throw, Foldkit would
-  //           fall back to its own screen.
-  // The two are independent: the screen says nothing about the report, and
-  // the report is made whether or not the screen can be drawn.
-  crash: {
-    view: Crash.view,
-    report: Crash.reportThenClose(reportCrash, closeOpenMicrophones),
-  },
-  // The Foldkit DevTools: a panel that lists every Message as it happens,
-  // with the Model after it and the Commands `update` returned for it, and
-  // that can show the page as it was at an earlier Message. With no `show`
-  // option they are on only under Vite's dev server, so the deployed site
-  // has none.
-  devTools: {
-    // The Schema of the Messages. With it, an AI agent connected through
-    // the DevTools MCP server can send Messages to the running app, and
-    // Foldkit checks each one against the Schema first. Without it an agent
-    // can look but not send.
-    Message,
-    // See DEVTOOLS_MAX_ENTRIES above.
-    maxEntries: DEVTOOLS_MAX_ENTRIES,
-  },
-})
+// The element the app is drawn into: `<div id="root">` in `index.html`. In
+// a built page it already holds the page, drawn by the build.
+const container = document.getElementById('root')
 
-// Starts the app, for as long as the page lives.
-//
-// `hydrate` and not `run`, because the page is already there: the build
-// drew it into the HTML file the browser has just loaded (see
-// src/entry.server.ts). `run` would draw the page from nothing into the
-// container. `hydrate` takes over the HTML it finds: it calls `init` with
-// the page's address, draws the first Model in memory, matches the result
-// to the elements in the page and keeps them, attaching their event
-// handlers. Then it runs the two Commands that `init` returned, which read
-// the saved preferences and look at the device, and begins the loop. From
-// here on everything happens inside the runtime.
-//
-// The takeover is strict. If the page holds no server-drawn root, or one
-// from another deployment's build, Foldkit stops and makes the page inert
-// sooner than run a script against HTML it does not match.
-//
-// In development there is one difference. When Vite reloads the page after
-// an edit, Foldkit's Vite plugin hands back the Model it saved, and the
-// runtime starts from that without running `init` (FINDINGS.md, "In
-// development the page can boot already 'listening'").
-Runtime.hydrate(application)
+// The state the server put in the page beside the HTML it drew:
+// `<script type="application/json" id="state">`. It is data, not a script,
+// so the Content Security Policy's `script-src 'self'` has nothing to say
+// about it.
+const stateElement = document.getElementById('state')
+
+if (container !== null) {
+  const options = {
+    // The root's fallback is the crash screen, for a failure of the root
+    // itself. (A failed tuner is the root's business: see `FailedTuner` in
+    // src/main.ts.) It is given the failure and a builder that can send no
+    // Message, and returns what to draw. It draws and does not report:
+    // every failure, the root's included, is reported by the log below.
+    fallback: (_failure: unknown, h: Html.H<never>) => {
+      Crash.keepTitle(Crash.CRASH_TITLE)
+      return Crash.view(h)
+    },
+  }
+
+  // The app, as a Layer. Both calls take the root component, its props, the
+  // container and the options.
+  //
+  // The props are `Router.props(AppRoute)`: an Effect that asks the Router
+  // where the page is and gives `{ route }`. The runtime runs it once,
+  // before the root's `init`, which is how the root starts on the right
+  // page.
+  //
+  // A prerendered page is hydrated: each component starts from the Model
+  // the server drew it from and keeps the elements that are already there,
+  // attaching its event handlers. `init` is run again only to recover its
+  // Commands, which the build never ran. A page with no state (there is
+  // none today) is mounted, into an emptied container: `mount` adds to what
+  // a container holds, so mounting over a prerendered page would draw the
+  // page twice. `Layer.suspend` puts the emptying off until the Layer is
+  // built. See FINDINGS.md, "Hydration repairs a page that does not match".
+  const Mounted =
+    stateElement === null
+      ? Layer.suspend(() => {
+          container.replaceChildren()
+          return BrowserHost.mount(
+            App,
+            Router.props(AppRoute),
+            container,
+            options,
+          )
+        })
+      : HtmlHydrate.hydrate(
+          App,
+          Router.props(AppRoute),
+          container,
+          JSON.parse(stateElement.textContent ?? '{}'),
+          options,
+        )
+
+  // The log that reports crashes: see the comment where it is provided,
+  // below.
+  const ReportingLog = Layer.sync(MessageLog.MessageLog, () =>
+    Crash.reportingLog(reportCrash),
+  )
+
+  // In development the devtools want the same log (vite.config.ts, the
+  // devtools plugin). `MessageLog` is one service, and one service has one
+  // provider: with only the line above, the devtools' inspector would stay
+  // empty, because the plugin leaves alone a root that brings a log of its
+  // own. `MessageLog.fanout` is the framework's answer: it builds each
+  // Layer it is given and provides one log that passes every entry to all
+  // of them.
+  //
+  // `import.meta.env.DEV` is a constant Vite writes into the code: `true`
+  // under `vite dev`, `false` in a build. In a build the first branch can
+  // never run, so the bundler drops it, and the `import(...)` inside it with
+  // it: none of the devtools reaches a visitor. `await import(...)` is the
+  // dynamic form of `import`, which is what lets it sit inside a branch.
+  //
+  // NOTE: anything else that provides a `MessageLog` to the root without
+  // going through `fanout` replaces the reporting log, and crash reports
+  // stop with nothing to say so (FINDINGS.md, "One `MessageLog`, shared
+  // with the devtools").
+  const Log = import.meta.env.DEV
+    ? MessageLog.fanout([
+        ReportingLog,
+        (await import('@effect/ui-devtools')).DevTools.layer(),
+      ])
+    : ReportingLog
+
+  // The app with everything it needs. Each `Layer.provide` gives the Layer
+  // before it the services of the Layer it names. The compiler holds this
+  // to the app's own types: leave one out, and `Layer.launch` below is
+  // given a Layer that still needs something and `Effect.runFork` does not
+  // compile.
+  const Main = Mounted.pipe(
+    Layer.provide(
+      // The Router for a browser. It reads the address, listens for clicks
+      // on links and for Back and Forward, and tells the root of each new
+      // address (see ROUTING in src/main.ts).
+      //
+      // The app moves focus to the new page's heading itself, as it always
+      // has, so the Router's own focus reset and its spoken page title are
+      // switched off.
+      //
+      // It still scrolls: to the top on a new page, and back to where the
+      // reader was on Back. For that it keeps each page's scroll position
+      // in the tab's session storage, which the Privacy page says
+      // (src/page/privacy.ts).
+      //
+      // `restore: false` stops the Router's other kind of memory. By
+      // default it also saves every component's Model into the history
+      // entry when a page is left, and starts the components from that copy
+      // on Back, Forward and a reload. Nothing in this app is worth bringing
+      // back that way, and two things would be wrong if it were: a tuner
+      // restored as listening would open the microphone with no press of
+      // On / Off, and a page restored as "the tuner has failed" would say
+      // so over a tuner that works. See FINDINGS.md, "The Router has two
+      // kinds of memory".
+      BrowserRouter.layer({
+        routes: AppRoute,
+        focus: false,
+        announce: false,
+        restore: false,
+      }),
+    ),
+    // The store for the preferences and the microphone (src/platform.ts).
+    Layer.provide(BrowserPlatform),
+    // Crash reports. The runtime writes every mount, every `update` and
+    // every failure to the `MessageLog` service, which by default is a log
+    // that is switched off. This one remembers each mounted component's
+    // Model and the Messages a failure could be traced to, and calls
+    // `reportCrash` when a component fails: see `reportingLog` in
+    // src/crash.ts. `Layer.sync` makes the log when the Layer is built, so
+    // its memory belongs to this one mount.
+    Layer.provide(Log),
+  )
+
+  // Starts the app, for as long as the page lives. `Layer.launch` turns a
+  // Layer into an Effect that builds it and then never ends, and
+  // `Effect.runFork` runs that Effect in the background. From here on
+  // everything happens inside the runtime.
+  Effect.runFork(Layer.launch(Main))
+}
 
 // Last, and after the app has started so that it can never hold the tuner
 // up: ask the browser to register the service worker, which keeps the
